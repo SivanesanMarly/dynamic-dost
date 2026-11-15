@@ -1,0 +1,1 @@
+import{u as e}from"./vendor-query-BI__UUpn.js";import{p as o}from"./purchasesApi-DlX_WlNA.js";const t=["purchase-orders"];function n(r,s,u){return e({queryKey:[...t,r,s,u],queryFn:()=>o.getPurchaseOrdersList(r,s,u)})}export{n as u};

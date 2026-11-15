@@ -1,0 +1,1 @@
+import{u as n}from"./vendor-query-BI__UUpn.js";import{c as r}from"./companiesApi-DMU3UYKA.js";const s=e=>["companies","item",e],a=e=>{const u=e!==null&&e!==""?Number(e):null;return n({queryFn:()=>r.getCompany(u),queryKey:s(u),enabled:!!u&&!isNaN(u)})};export{s as c,a as u};

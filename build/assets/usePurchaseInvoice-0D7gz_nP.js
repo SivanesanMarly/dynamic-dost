@@ -1,0 +1,1 @@
+import{u as r}from"./vendor-query-BI__UUpn.js";import{p as u}from"./purchasesApi-DlX_WlNA.js";const s=["purchase-invoice"];function n(e){return r({queryKey:[...s,e],queryFn:()=>u.getPurchaseInvoice(e),enabled:!!e})}export{s as P,n as u};

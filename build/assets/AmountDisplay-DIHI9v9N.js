@@ -1,0 +1,1 @@
+import{j as r}from"./vendor-mui-Gv_L0wc5.js";function o({value:i,currency:t="INR",locale:e="en-IN",fallback:s="₹0.00"}){const n=Number(i??0);return isNaN(n)?r("span",{children:s}):r("span",{children:n.toLocaleString(e,{style:"currency",currency:t,maximumFractionDigits:2})})}export{o as A};

@@ -1,0 +1,1 @@
+import{c as a,i as o,j as r,e as i,R as n}from"./vendor-mui-Gv_L0wc5.js";function m({title:t,children:e,noDivider:s}){return a(o,{mb:3,children:[r(i,{variant:"subtitle2",fontWeight:700,color:"text.secondary",mb:1.5,textTransform:"uppercase",letterSpacing:.5,children:t}),e,!s&&r(n,{sx:{mt:3}})]})}export{m as F};

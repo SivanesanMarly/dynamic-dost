@@ -1,0 +1,1 @@
+import{u as e}from"./vendor-query-BI__UUpn.js";import{p as u}from"./productsApi-BI5_wT9y.js";const t=["products","uoms"],n=()=>e({queryKey:t,queryFn:u.getUomsList}),a=s=>e({queryKey:["products","uoms","detail",s],queryFn:()=>u.getUom(s),enabled:!!s}),c=(s,r,o)=>e({queryKey:["products","uoms","page",s,r,o],queryFn:()=>u.getUomsPage(s+1,r,o)});export{c as a,t as b,a as c,n as u};

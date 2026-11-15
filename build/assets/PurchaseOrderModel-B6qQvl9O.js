@@ -1,0 +1,1 @@
+import{_ as t}from"./vendor-utils-LNET-gYg.js";const a=e=>t.defaults(e||{},{id:t.uniqueId("purchase-order-"),order_number:void 0,order_date:new Date().toISOString().split("T")[0],supplier:void 0,status:"draft",subtotal:0,tax_amount:0,total_amount:0,items:[],remarks:"",approved_by:void 0,approved_at:void 0,created_at:void 0,updated_at:void 0});export{a as P};

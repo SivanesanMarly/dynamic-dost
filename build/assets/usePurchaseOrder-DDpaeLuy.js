@@ -1,0 +1,1 @@
+import{u as r}from"./vendor-query-BI__UUpn.js";import{p as u}from"./purchasesApi-DlX_WlNA.js";function a(e){return r({queryKey:["purchase-order",e],queryFn:()=>u.getPurchaseOrder(e),enabled:!!e})}export{a as u};

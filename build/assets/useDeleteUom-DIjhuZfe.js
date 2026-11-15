@@ -1,0 +1,1 @@
+import{a as o,b as r}from"./vendor-query-BI__UUpn.js";import{p as s}from"./productsApi-BI5_wT9y.js";import{b as u}from"./useUoms-XWfcmviU.js";const n=()=>{const e=o();return r({mutationFn:t=>s.deleteUom(t),onSuccess:()=>{e.invalidateQueries({queryKey:u})}})};export{n as u};

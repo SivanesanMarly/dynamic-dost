@@ -1,0 +1,275 @@
+/**
+ * Custom base styles
+ */
+
+* {
+    /* Text rendering */
+    text-rendering: optimizeLegibility;
+    -o-text-rendering: optimizeLegibility;
+    -ms-text-rendering: optimizeLegibility;
+    -moz-text-rendering: optimizeLegibility;
+    -webkit-text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html {
+    font-family: 'Geist', Roboto, Helvetica Neue, Arial, sans-serif;
+    background-color: #121212;
+}
+
+body {
+    line-height: 1.3;
+    font-size: 0.8125rem;
+    overflow-x: hidden;
+    font-feature-settings: "salt";
+}
+
+html, body {
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+}
+
+html, body {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    margin: 0;
+    min-height: 100%;
+    width: 100%;
+    flex: 1 1 auto;
+}
+
+#root, #app {
+    display: flex;
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+}
+
+.ps > .ps__rail-y,
+.ps > .ps__rail-x {
+    z-index: 99;
+}
+
+[dir="rtl"] .ps__thumb-y {
+    right: auto !important;
+    left: 2px!important;
+}
+
+[dir="rtl"] .ps > .ps__rail-y {
+    left: 0 !important;
+    right: auto !important;
+}
+
+a[role=button] {
+    text-decoration: none;
+}
+
+[role="tooltip"] {
+    z-index: 9999;
+}
+
+.MuiModal-root {
+    z-index: 9999;
+}
+
+/* Medium Devices, Desktops Only */
+@media only screen and (min-width: 992px) {
+    ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+        background-color: rgba(0, 0, 0, 0);
+    }
+
+    ::-webkit-scrollbar:hover {
+        width: 8px;
+        height: 8px;
+        background-color: rgba(0, 0, 0, 0.06);
+    }
+
+    ::-webkit-scrollbar-thumb {
+        border: 2px solid transparent;
+        border-radius: 20px;
+    }
+
+    ::-webkit-scrollbar-thumb:active {
+        border-radius: 20px;
+    }
+}
+
+form label {
+    z-index: 99;
+}
+
+body.no-animate *,
+body.no-animate *::before,
+body.no-animate *::after {
+    transition: none !important;
+    animation: none !important;
+}
+
+/*fullcalendar Fix*/
+.fc-scrollgrid-section-liquid {
+    height: 1px !important;
+}
+
+/* ============================================================
+   Sign-in page animation
+   Replace BOTH existing "Sign-in page - decorative animations"
+   blocks in app-base.css with this single block.
+   (The chart animations are gone; only the form entrance remains.)
+   ============================================================ */
+
+@keyframes signin-rise {
+	from {
+		opacity: 0;
+		transform: translateY(12px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+/* `backwards` fill: the resting state is the visible state */
+.signin-rise {
+	animation: signin-rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.signin-rise {
+		animation: none !important;
+	}
+}
+
+/* ============================================================
+   Admin list pages — smooth, subtle scroll
+   ============================================================ */
+.admin-list-scroll {
+	scrollbar-width: thin;
+	scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+	overflow-y: auto;
+	overflow-x: hidden;
+}
+.admin-list-scroll::-webkit-scrollbar {
+	width: 8px;
+}
+.admin-list-scroll::-webkit-scrollbar-track {
+	background: transparent;
+}
+.admin-list-scroll::-webkit-scrollbar-thumb {
+	background-color: rgba(100, 116, 139, 0.35);
+	border-radius: 999px;
+	border: 2px solid transparent;
+	background-clip: padding-box;
+}
+.admin-list-scroll::-webkit-scrollbar-thumb:hover {
+	background-color: rgba(100, 116, 139, 0.55);
+}
+.dark .admin-list-scroll::-webkit-scrollbar-thumb {
+	background-color: rgba(203, 213, 225, 0.28);
+}
+.dark .admin-list-scroll::-webkit-scrollbar-thumb:hover {
+	background-color: rgba(203, 213, 225, 0.45);
+}
+
+/* ============================================================
+   Textile ERP — shell polish
+   ============================================================ */
+
+/* Smooth scrolling in the shell */
+#fuse-main {
+	scroll-behavior: smooth;
+}
+
+/* Header pill hover lift */
+.fuse-toolbar-pill:hover {
+	transform: translateY(-1px);
+}
+
+/* Sidebar item active pulse (subtle, only once) */
+@keyframes erp-active-pulse {
+	0% { box-shadow: inset 0 0 0 1px rgba(147, 197, 253, 0.28), 0 0 0 0 rgba(79, 70, 229, 0.4); }
+	100% { box-shadow: inset 0 0 0 1px rgba(147, 197, 253, 0.28), 0 0 0 6px rgba(79, 70, 229, 0); }
+}
+
+#fuse-navbar-tree .fuse-list-item.active:not(.fuse-list-collapse-wrapper .fuse-list-item) {
+	animation: erp-active-pulse 900ms ease-out;
+}
+
+/* Dark mode tweak: soften scrollbar thumb */
+.dark ::-webkit-scrollbar-thumb {
+	background-color: rgba(148, 163, 184, 0.35);
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+	#fuse-navbar-tree .fuse-list-item,
+	#fuse-navbar-tree .fuse-list-item-icon,
+	.fuse-toolbar-pill {
+		transition: none !important;
+	}
+	#fuse-navbar-tree .fuse-list-item.active {
+		animation: none !important;
+	}
+}
+
+/* Print: hide sidebar entirely */
+@media print {
+	#fuse-navbar,
+	#fuse-toolbar {
+		display: none !important;
+	}
+}
+
+/* ============================================================
+   PerfectScrollbar — compact rail everywhere
+   Prevents width-jump on hover across the whole app shell
+   ============================================================ */
+.ps > .ps__rail-y {
+	width: 6px !important;
+	background: transparent !important;
+	opacity: 0;
+	transition: opacity 160ms ease;
+}
+.ps > .ps__rail-y:hover,
+.ps > .ps__rail-y.ps--clicking,
+.ps.ps--scrolling-y > .ps__rail-y {
+	opacity: 1;
+	width: 6px !important;
+	background: transparent !important;
+}
+.ps > .ps__rail-y > .ps__thumb-y {
+	width: 4px !important;
+	right: 1px !important;
+	background-color: rgba(100, 116, 139, 0.35) !important;
+	border-radius: 999px;
+}
+.ps > .ps__rail-y:hover > .ps__thumb-y,
+.ps > .ps__rail-y.ps--clicking > .ps__thumb-y {
+	width: 4px !important;
+	background-color: rgba(100, 116, 139, 0.55) !important;
+}
+.dark .ps > .ps__rail-y > .ps__thumb-y {
+	background-color: rgba(148, 163, 184, 0.28) !important;
+}
+.dark .ps > .ps__rail-y:hover > .ps__thumb-y,
+.dark .ps > .ps__rail-y.ps--clicking > .ps__thumb-y {
+	background-color: rgba(148, 163, 184, 0.45) !important;
+}
+
+/* Native webkit fallback — never widen */
+::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+::-webkit-scrollbar-thumb {
+	background-color: rgba(100, 116, 139, 0.35);
+	border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+	background-color: rgba(100, 116, 139, 0.55);
+}
+::-webkit-scrollbar-track {
+	background: transparent;
+}
