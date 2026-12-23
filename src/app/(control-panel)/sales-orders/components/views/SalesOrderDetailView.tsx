@@ -29,6 +29,7 @@ import { useSalesOrderProformaInvoices } from 'src/app/(control-panel)/proforma-
 import { useCompany } from 'src/app/(control-panel)/companies/api/hooks/useCompany';
 import { SalesOrder } from '../../api/types';
 import { useNavigate } from 'react-router';
+import { useAppPermission } from '@/contexts/PermissionProvider';
 
 const PI_ACCENT = '#C17327';
 
@@ -53,6 +54,9 @@ const PRIORITY_COLORS: Record<string, 'default' | 'info' | 'warning' | 'error'> 
 function SalesOrderDetailHeader({ order }: { order: SalesOrder }) {
 	const navigate = useNavigate();
 	const canCreatePO = ['approved', 'processing', 'dispatched'].includes(order.status || '');
+	const { hasPermission } = useAppPermission();
+	const canJobWork =
+		['approved', 'processing'].includes(order.status || '') && hasPermission(['admin', 'perm:jobwork.order.create']);
 
 	return (
 		<div className="flex flex-auto flex-col py-4">
@@ -116,6 +120,16 @@ function SalesOrderDetailHeader({ order }: { order: SalesOrder }) {
 							Create PO
 						</Button>
 					)}
+					{canJobWork && (
+		<Button
+			variant="outlined"
+			color="warning"
+			startIcon={<FuseSvgIcon size={16}>lucide:hammer</FuseSvgIcon>}
+			onClick={() => navigate(`/apps/jobwork/orders/new?salesOrder=${order.id}`)}
+		>
+			Job Work
+		</Button>
+	)}
 					{order.status === 'draft' && (
 						<Button
 							variant="contained"

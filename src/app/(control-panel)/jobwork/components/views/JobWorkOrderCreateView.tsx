@@ -1,0 +1,327 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import {
+	Alert,
+	Autocomplete,
+	Box,
+	Button,
+	Chip,
+	CircularProgress,
+	Paper,
+	Table,
+	TableBody,
+	TableCell,
+	TableContainer,
+	TableHead,
+	TableRow,
+	TextField,
+	Tooltip,
+	Typography
+} from '@mui/material';
+import { useNavigate, useSearchParams } from 'react-router';
+import Link from '@fuse/core/Link';
+import { useWarehousesMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
+import PageShell from '../ui/PageShell';
+import { StockStatusChip } from '../ui/StatusChips';
+import { fmtDate, fmtQty } from '../ui/format';
+import { useJobWorkPerms } from '../ui/usePerms';
+import SetupBanner from '../ui/SetupBanner';
+import CreateOrderDialog from '../forms/CreateOrderDialog';
+import { useSalesOrderOptions, useStockCheck } from '../../api/hooks/useJobWorkOrders';
+import { SalesOrderOption, StockCheckLine } from '../../api/types';
+
+type WarehouseOption = { id: number; name: string; code: string };
+
+function JobWorkOrderCreateView() {
+	const navigate = useNavigate();
+	const [params] = useSearchParams();
+	const perms = useJobWorkPerms();
+
+	const { data: salesOrders = [], isLoading: loadingSO } = useSalesOrderOptions();
+	const { data: warehouses = [] } = useWarehousesMinimal();
+
+	const [soId, setSoId] = useState<number | null>(params.get('salesOrder') ? Number(params.get('salesOrder')) : null);
+	const [selectedWh, setSelectedWh] = useState<WarehouseOption[]>([]);
+	const [line, setLine] = useState<StockCheckLine | null>(null);
+
+	// The warehouse filter is sent with the request; empty = all warehouses.
+	const {
+		data: check,
+		isFetching,
+		isError
+	} = useStockCheck(
+		soId,
+		selectedWh.map((w) => w.id)
+	);
+
+	useEffect(() => setLine(null), [soId]);
+
+	const soValue: SalesOrderOption | null = salesOrders.find((s) => s.id === soId) ?? null;
+
+	return (
+		<PageShell
+			title="New Job Work Order"
+			subtitle="Check stock for each order line, then decide how much goes to job work"
+			icon="lucide:clipboard-plus"
+			actions={
+				<Button
+					variant="outlined"
+					color="inherit"
+					component={Link}
+					to="/apps/jobwork/orders"
+				>
+					Back to job work orders
+				</Button>
+			}
+		>
+			<SetupBanner />
+			<Paper
+				variant="outlined"
+				sx={{ p: 2, borderRadius: 3 }}
+			>
+				<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+					<Autocomplete
+						options={salesOrders}
+						loading={loadingSO}
+						getOptionLabel={(o) =>
+							`${o.order_number} · ${o.customer_name}${o.customer_po_ref ? ` · PO ${o.customer_po_ref}` : ''}`
+						}
+						value={soValue}
+						onChange={(_, v) => setSoId(v?.id ?? null)}
+						renderInput={(p) => (
+							<TextField
+								{...p}
+								label="Sales order (approved)"
+								helperText="Only approved / processing orders are listed"
+							/>
+						)}
+					/>
+					<Autocomplete
+						multiple
+						options={warehouses as WarehouseOption[]}
+						getOptionLabel={(o) => `${o.code} · ${o.name}`}
+						value={selectedWh}
+						onChange={(_, v) => setSelectedWh(v)}
+						renderTags={(value, getTagProps) =>
+							value.map((option, index) => {
+								const { key, ...tagProps } = getTagProps({ index });
+								return (
+									<Chip
+										key={key}
+										size="small"
+										label={option.code}
+										{...tagProps}
+									/>
+								);
+							})
+						}
+						renderInput={(p) => (
+							<TextField
+								{...p}
+								label="Warehouses"
+								placeholder={selectedWh.length ? '' : 'All warehouses'}
+								helperText="Stock of every warehouse is shown. Pick some to count only their stock as available."
+							/>
+						)}
+					/>
+				</div>
+			</Paper>
+
+			{!soId && <Alert severity="info">Choose a sales order to see the stock of its items.</Alert>}
+			{soId && isFetching && !check && (
+				<Box sx={{ textAlign: 'center', py: 4 }}>
+					<CircularProgress size={28} />
+				</Box>
+			)}
+			{isError && <Alert severity="error">Could not load the stock check.</Alert>}
+
+			{check && (
+				<>
+					<Paper
+						variant="outlined"
+						sx={{ p: 2, borderRadius: 3 }}
+					>
+						<div className="flex flex-wrap gap-x-8 gap-y-2">
+							<Info
+								label="Sales order"
+								value={check.sales_order_number}
+							/>
+							<Info
+								label="Customer"
+								value={check.customer_name}
+							/>
+							<Info
+								label="Customer PO"
+								value={check.customer_po_ref || '—'}
+							/>
+							<Info
+								label="Delivery date"
+								value={fmtDate(check.delivery_date)}
+							/>
+						</div>
+					</Paper>
+
+					{!check.can_create_job_work && (
+						<Alert severity="warning">
+							Job work can only be created for an approved sales order (this one is “
+							{check.sales_order_status}”).
+						</Alert>
+					)}
+
+					<TableContainer
+						component={Paper}
+						variant="outlined"
+						sx={{ borderRadius: 3 }}
+					>
+						<Table size="small">
+							<TableHead>
+								<TableRow>
+									{[
+										'Item',
+										'Ordered',
+										'Planned',
+										'Remaining',
+										'Available',
+										'Reserved',
+										'Stock by warehouse',
+										'Status',
+										''
+									].map((h) => (
+										<TableCell
+											key={h}
+											sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+											align={
+												h === 'Item' || h === 'Status' || h === '' || h === 'Stock by warehouse'
+													? 'left'
+													: 'right'
+											}
+										>
+											{h}
+										</TableCell>
+									))}
+								</TableRow>
+							</TableHead>
+							<TableBody>
+								{check.lines.map((l) => (
+									<TableRow
+										key={l.sales_order_item}
+										hover
+									>
+										<TableCell>
+											<Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>
+												{l.product_name}
+											</Typography>
+											<Typography
+												variant="caption"
+												color="text.secondary"
+											>
+												{l.product_code}
+											</Typography>
+										</TableCell>
+										<TableCell align="right">
+											{fmtQty(l.ordered_qty)} {l.uom_code}
+										</TableCell>
+										<TableCell align="right">{fmtQty(l.planned_qty)}</TableCell>
+										<TableCell align="right">
+											<b>{fmtQty(l.remaining_qty)}</b>
+										</TableCell>
+										<TableCell align="right">
+											<b>{fmtQty(l.available_qty)}</b>
+										</TableCell>
+										<TableCell align="right">
+											<Tooltip title="Reserved for other orders. Taken off the available stock.">
+												<span>{fmtQty(l.reserved_qty)}</span>
+											</Tooltip>
+										</TableCell>
+										<TableCell sx={{ minWidth: 200 }}>
+											<Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+												{l.warehouses.length === 0 && (
+													<Typography variant="caption">No stock</Typography>
+												)}
+												{l.warehouses.map((w) => (
+													<Chip
+														key={w.warehouse}
+														size="small"
+														variant={w.selected ? 'filled' : 'outlined'}
+														label={`${w.warehouse_code}: ${fmtQty(w.quantity)}`}
+													/>
+												))}
+											</Box>
+										</TableCell>
+										<TableCell>
+											<StockStatusChip status={l.stock_status} />
+											{l.job_work_orders.map((jo) => (
+												<Chip
+													key={jo.id}
+													size="small"
+													variant="outlined"
+													clickable
+													onClick={() => navigate(`/apps/jobwork/orders/${jo.id}`)}
+													label={jo.order_number}
+													sx={{ ml: 0.5, mt: 0.5 }}
+												/>
+											))}
+										</TableCell>
+										<TableCell align="right">
+											{l.stock_status === 'in_stock' && (
+												<Typography
+													variant="caption"
+													color="success.main"
+													sx={{ display: 'block', mb: 0.5 }}
+												>
+													Stock is enough – you can deliver directly
+												</Typography>
+											)}
+											{perms.createOrder &&
+												check.can_create_job_work &&
+												l.stock_status !== 'fully_planned' && (
+													<Button
+														size="small"
+														variant={
+															l.stock_status === 'in_stock' ? 'outlined' : 'contained'
+														}
+														onClick={() => setLine(l)}
+														sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+													>
+														{l.stock_status === 'in_stock'
+															? 'Job work anyway'
+															: 'Create job work'}
+													</Button>
+												)}
+										</TableCell>
+									</TableRow>
+								))}
+							</TableBody>
+						</Table>
+					</TableContainer>
+				</>
+			)}
+
+			<CreateOrderDialog
+				open={!!line}
+				salesOrder={check ?? null}
+				line={line}
+				onClose={() => setLine(null)}
+				onCreated={(order) => {
+					setLine(null);
+					navigate(`/apps/jobwork/orders/${order.id}`);
+				}}
+			/>
+		</PageShell>
+	);
+}
+
+const Info = ({ label, value }: { label: string; value: string }) => (
+	<Box>
+		<Typography
+			variant="caption"
+			color="text.secondary"
+		>
+			{label}
+		</Typography>
+		<Typography sx={{ fontWeight: 600 }}>{value}</Typography>
+	</Box>
+);
+
+export default JobWorkOrderCreateView;

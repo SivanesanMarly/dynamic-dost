@@ -427,6 +427,37 @@ const navigationConfig: FuseNavItemType[] = [
 		]
 	},
 	{
+		id: 'jobwork',
+		title: 'Job Work',
+		type: 'collapse',
+		icon: 'lucide:hammer',
+		auth: ['admin', 'perm:jobwork.view'],
+		children: [
+			{
+				id: 'jobwork.orders',
+				title: 'Job Work Orders',
+				type: 'item',
+				url: '/apps/jobwork/orders',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.masters',
+				title: 'Job Work Masters',
+				type: 'item',
+				url: '/apps/jobwork/masters',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.operations',
+				title: 'Operations & Bill Passing',
+				type: 'item',
+				url: '/apps/jobwork/operations',
+				auth: ['admin', 'perm:jobwork.view']
+			}
+		]
+	},
+
+	{
 		id: 'apps.accounting',
 		title: 'Accounts',
 		translate: 'ACCOUNTS',
