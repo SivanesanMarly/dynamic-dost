@@ -1,8 +1,167 @@
-import { useQuery } from '@tanstack/react-query';
-import { jobworkOperationsApi as api } from '../services/jobworkOperationsApi';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+	CreateAssignmentPayload,
+	CreateBillPayload,
+	CreateIssuePayload,
+	CreateReceiptPayload,
+	GenerateJobSheetPayload,
+	jobworkOperationsApi as api
+} from '../services/jobworkOperationsApi';
 
-export const useJobWorkAssignments = () => useQuery({ queryKey: ['jobwork', 'assignments'], queryFn: api.assignments });
-export const useJobWorkIssues = () => useQuery({ queryKey: ['jobwork', 'issues'], queryFn: api.issues });
-export const useJobWorkReceipts = () => useQuery({ queryKey: ['jobwork', 'receipts'], queryFn: api.receipts });
-export const useJobWorkShortages = () => useQuery({ queryKey: ['jobwork', 'shortages'], queryFn: api.shortages });
-export const useJobWorkBills = () => useQuery({ queryKey: ['jobwork', 'bills'], queryFn: api.bills });
+type Params = Record<string, string | number | boolean | undefined | null>;
+
+function useInvalidate() {
+	const qc = useQueryClient();
+	return () => qc.invalidateQueries({ queryKey: ['jobwork'] });
+}
+
+export const useJobWorkDashboard = () =>
+	useQuery({
+		queryKey: ['jobwork', 'dashboard'],
+		queryFn: api.dashboard
+	});
+
+export const useJobWorkAssignments = (params?: Params) =>
+	useQuery({
+		queryKey: ['jobwork', 'assignments', params ?? {}],
+		queryFn: () => api.assignments(params)
+	});
+
+export const useJobWorkIssues = (params?: Params) =>
+	useQuery({
+		queryKey: ['jobwork', 'issues', params ?? {}],
+		queryFn: () => api.issues(params)
+	});
+
+export const useJobWorkReceipts = (params?: Params) =>
+	useQuery({
+		queryKey: ['jobwork', 'receipts', params ?? {}],
+		queryFn: () => api.receipts(params)
+	});
+
+export const useJobWorkShortages = (params?: Params) =>
+	useQuery({
+		queryKey: ['jobwork', 'shortages', params ?? {}],
+		queryFn: () => api.shortages(params)
+	});
+
+export const useJobWorkSheets = (params?: Params) =>
+	useQuery({
+		queryKey: ['jobwork', 'sheets', params ?? {}],
+		queryFn: () => api.sheets(params)
+	});
+
+export const useJobWorkBills = (params?: Params) =>
+	useQuery({
+		queryKey: ['jobwork', 'bills', params ?? {}],
+		queryFn: () => api.bills(params)
+	});
+
+export const useJobWorkIssueDetail = (id: number) =>
+	useQuery({
+		queryKey: ['jobwork', 'issues', 'detail', id],
+		queryFn: () => api.getIssue(id),
+		enabled: !!id
+	});
+
+export const useJobWorkSheetDetail = (idOrStageId: number) =>
+	useQuery({
+		queryKey: ['jobwork', 'sheets', 'detail', idOrStageId],
+		queryFn: () => api.getSheet(idOrStageId),
+		enabled: !!idOrStageId
+	});
+
+export const useJobWorkBillDetail = (id: number) =>
+	useQuery({
+		queryKey: ['jobwork', 'bills', 'detail', id],
+		queryFn: () => api.getBill(id),
+		enabled: !!id
+	});
+
+export const useCreateAssignment = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: (data: CreateAssignmentPayload) => api.createAssignment(data),
+		onSuccess: invalidate
+	});
+};
+
+export const useCancelAssignment = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ id, reason }: { id: number; reason: string }) => api.cancelAssignment(id, reason),
+		onSuccess: invalidate
+	});
+};
+
+export const useCreateIssue = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: (data: CreateIssuePayload) => api.createIssue(data),
+		onSuccess: invalidate
+	});
+};
+
+export const useCreateReceipt = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: (data: CreateReceiptPayload) => api.createReceipt(data),
+		onSuccess: invalidate
+	});
+};
+
+export const useGenerateJobSheet = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: (data: GenerateJobSheetPayload) => api.generateSheet(data),
+		onSuccess: invalidate
+	});
+};
+
+export const useWaiveShortage = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ id, reason }: { id: number; reason: string }) => api.waiveShortage(id, reason),
+		onSuccess: invalidate
+	});
+};
+
+export const useCreateBill = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: (data: CreateBillPayload) => api.createBill(data),
+		onSuccess: invalidate
+	});
+};
+
+export const useApproveBill = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: (id: number) => api.approveBill(id),
+		onSuccess: invalidate
+	});
+};
+
+export const usePayBill = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({
+			id,
+			payment_mode,
+			payment_reference
+		}: {
+			id: number;
+			payment_mode: string;
+			payment_reference: string;
+		}) => api.payBill(id, payment_mode, payment_reference),
+		onSuccess: invalidate
+	});
+};
+
+export const useCancelBill = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ id, reason }: { id: number; reason: string }) => api.cancelBill(id, reason),
+		onSuccess: invalidate
+	});
+};

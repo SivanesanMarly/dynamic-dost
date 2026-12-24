@@ -1,5 +1,5 @@
 import { Chip } from '@mui/material';
-import { OrderStatus, StageStatus, StockStatus } from '../../api/types';
+import { AssignmentStatus, BillStatus, OrderStatus, StageStatus, StockStatus } from '../../api/types';
 
 type Color = 'default' | 'primary' | 'secondary' | 'success' | 'warning' | 'error' | 'info';
 
@@ -25,19 +25,33 @@ const STOCK: Record<StockStatus, { label: string; color: Color }> = {
 	fully_planned: { label: 'Fully planned', color: 'info' }
 };
 
+const ASSIGNMENT: Record<AssignmentStatus, { label: string; color: Color }> = {
+	open: { label: 'Open', color: 'warning' },
+	partial: { label: 'Partial', color: 'info' },
+	received: { label: 'Received', color: 'success' },
+	cancelled: { label: 'Cancelled', color: 'error' }
+};
+
+const BILL: Record<BillStatus, { label: string; color: Color }> = {
+	draft: { label: 'Draft', color: 'warning' },
+	approved: { label: 'Approved', color: 'info' },
+	paid: { label: 'Paid', color: 'success' },
+	cancelled: { label: 'Cancelled', color: 'error' }
+};
+
 export const OrderStatusChip = ({ status }: { status: OrderStatus }) => (
 	<Chip
 		size="small"
-		label={ORDER[status].label}
-		color={ORDER[status].color}
+		label={ORDER[status]?.label ?? status}
+		color={ORDER[status]?.color ?? 'default'}
 	/>
 );
 
 export const StageStatusChip = ({ status }: { status: StageStatus }) => (
 	<Chip
 		size="small"
-		label={STAGE[status].label}
-		color={STAGE[status].color}
+		label={STAGE[status]?.label ?? status}
+		color={STAGE[status]?.color ?? 'default'}
 		variant={status === 'locked' || status === 'skipped' ? 'outlined' : 'filled'}
 	/>
 );
@@ -45,7 +59,37 @@ export const StageStatusChip = ({ status }: { status: StageStatus }) => (
 export const StockStatusChip = ({ status }: { status: StockStatus }) => (
 	<Chip
 		size="small"
-		label={STOCK[status].label}
-		color={STOCK[status].color}
+		label={STOCK[status]?.label ?? status}
+		color={STOCK[status]?.color ?? 'default'}
 	/>
 );
+
+export const AssignmentStatusChip = ({ status }: { status: AssignmentStatus }) => (
+	<Chip
+		size="small"
+		label={ASSIGNMENT[status]?.label ?? status}
+		color={ASSIGNMENT[status]?.color ?? 'default'}
+		variant={status === 'cancelled' ? 'outlined' : 'filled'}
+	/>
+);
+
+export const BillStatusChip = ({ status }: { status: BillStatus }) => (
+	<Chip
+		size="small"
+		label={BILL[status]?.label ?? status}
+		color={BILL[status]?.color ?? 'default'}
+		variant={status === 'cancelled' ? 'outlined' : 'filled'}
+	/>
+);
+
+export const YieldChip = ({ pct }: { pct: number }) => {
+	const color: Color = pct >= 95 ? 'success' : pct >= 85 ? 'warning' : 'error';
+	return (
+		<Chip
+			size="small"
+			variant="outlined"
+			color={color}
+			label={`${pct.toFixed(1)}% yield`}
+		/>
+	);
+};

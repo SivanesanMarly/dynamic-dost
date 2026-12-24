@@ -1,7 +1,27 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, Paper, Stack, TextField, Typography } from '@mui/material';
+import {
+	Alert,
+	Box,
+	Button,
+	Chip,
+	CircularProgress,
+	Paper,
+	Stack,
+	Step,
+	StepLabel,
+	Stepper,
+	Table,
+	TableBody,
+	TableCell,
+	TableContainer,
+	TableHead,
+	TableRow,
+	TextField,
+	Typography
+} from '@mui/material';
+import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 import { useParams } from 'react-router';
 import Link from '@fuse/core/Link';
 import { enqueueSnackbar } from 'notistack';
@@ -10,15 +30,23 @@ import StageCard from '../ui/StageCard';
 import FormDialog from '../ui/FormDialog';
 import ReservationsPanel from '../ui/ReservationsPanel';
 import { OrderStatusChip } from '../ui/StatusChips';
-import { fmtDate, fmtDateTime, fmtQty } from '../ui/format';
+import { fmtDate, fmtDateTime, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import EditOrderDialog from '../forms/EditOrderDialog';
 import { ConfirmStageDialog, EditStageDialog, ReopenStageDialog, SkipStageDialog } from '../forms/StageDialogs';
+import {
+	AssignWorkerDialog,
+	IssueMaterialDialog,
+	JobSheetDialog,
+	ReasonActionDialog,
+	ReceiveMaterialDialog
+} from '../forms/OperationDialogs';
 import { useCancelJobWorkOrder, useJobWorkOrder, useUnskipStage } from '../../api/hooks/useJobWorkOrders';
+import { useCancelAssignment } from '../../api/hooks/useJobWorkOperations';
 import { getErrorMessage } from '../../api/services/jobworkApi';
-import { JobWorkStage } from '../../api/types';
+import { JobWorkAssignment, JobWorkJobSheet, JobWorkStage } from '../../api/types';
 
-type Dialog = 'confirm' | 'skip' | 'edit' | 'reopen' | null;
+type StageDialogMode = 'confirm' | 'skip' | 'edit' | 'reopen' | 'assign' | 'sheet' | null;
 
 function JobWorkOrderDetailView() {
 	const { orderId } = useParams();
@@ -28,14 +56,21 @@ function JobWorkOrderDetailView() {
 	const { data: order, isLoading, isError } = useJobWorkOrder(id);
 	const unskip = useUnskipStage();
 	const cancel = useCancelJobWorkOrder();
+	const cancelAssign = useCancelAssignment();
 
-	const [dialog, setDialog] = useState<Dialog>(null);
+	const [dialog, setDialog] = useState<StageDialogMode>(null);
 	const [stage, setStage] = useState<JobWorkStage | null>(null);
+	const [issueTarget, setIssueTarget] = useState<{
+		assignment: JobWorkAssignment;
+		sheet?: JobWorkJobSheet | null;
+	} | null>(null);
+	const [receiveTarget, setReceiveTarget] = useState<JobWorkAssignment | null>(null);
+	const [cancelAssignTarget, setCancelAssignTarget] = useState<JobWorkAssignment | null>(null);
 	const [editOrder, setEditOrder] = useState(false);
 	const [cancelOpen, setCancelOpen] = useState(false);
 	const [cancelReason, setCancelReason] = useState('');
 
-	const openStage = (d: Dialog, s: JobWorkStage) => {
+	const openStage = (d: StageDialogMode, s: JobWorkStage) => {
 		setStage(s);
 		setDialog(d);
 	};
@@ -54,6 +89,17 @@ function JobWorkOrderDetailView() {
 			await cancel.mutateAsync({ id, reason: cancelReason });
 			enqueueSnackbar('Job work order cancelled', { variant: 'success' });
 			setCancelOpen(false);
+		} catch (e) {
+			enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
+		}
+	};
+
+	const doCancelAssignment = async (reason: string) => {
+		if (!cancelAssignTarget) return;
+		try {
+			await cancelAssign.mutateAsync({ id: cancelAssignTarget.id, reason });
+			enqueueSnackbar('Worker assignment cancelled', { variant: 'success' });
+			setCancelAssignTarget(null);
 		} catch (e) {
 			enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
 		}
@@ -79,6 +125,9 @@ function JobWorkOrderDetailView() {
 
 	const closed = order.status === 'completed' || order.status === 'cancelled';
 	const started = order.stages.some((s) => s.status === 'completed' || s.status === 'in_progress');
+	const overdue = !closed && isDateOverdue(order.due_date);
+	const activeStepIdx = order.stages.findIndex((s) => s.status === 'ready' || s.status === 'in_progress');
+	const deliveryChallans = order.delivery_challans ?? [];
 
 	return (
 		<PageShell
@@ -97,8 +146,19 @@ function JobWorkOrderDetailView() {
 						color="inherit"
 						component={Link}
 						to="/apps/jobwork/orders"
+						sx={{ textTransform: 'none' }}
 					>
 						Back
+					</Button>
+					<Button
+						variant="outlined"
+						color="secondary"
+						component={Link}
+						to={`/apps/jobwork/operations?order=${order.id}`}
+						startIcon={<FuseSvgIcon size={15}>lucide:activity</FuseSvgIcon>}
+						sx={{ textTransform: 'none' }}
+					>
+						Operations & Bills
 					</Button>
 					{perms.editOrder && !closed && (
 						<Button
@@ -129,24 +189,70 @@ function JobWorkOrderDetailView() {
 				</Alert>
 			)}
 			{order.status === 'completed' && <Alert severity="success">All stages are finished.</Alert>}
+			{overdue && (
+				<Alert severity="warning">
+					This job work order is past its due date ({fmtDate(order.due_date)}). Prioritize active stages.
+				</Alert>
+			)}
 			{order.sales_order_status === 'cancelled' && order.status !== 'cancelled' && (
 				<Alert severity="warning">
 					The sales order of this job work was cancelled. Please check before continuing.
 				</Alert>
 			)}
 
+			{/* Visual Horizontal Stage Pipeline */}
 			<Paper
 				variant="outlined"
 				sx={{ p: 2, borderRadius: 3 }}
 			>
-				<Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 2 }}>
+				<Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
 					<OrderStatusChip status={order.status} />
 					<Chip
 						size="small"
 						variant="outlined"
 						label={`${order.done_stages} / ${order.total_stages} stages done`}
 					/>
+					{order.current_stage && !closed && (
+						<Chip
+							size="small"
+							color="info"
+							variant="outlined"
+							label={`Active stage: ${order.current_stage}`}
+						/>
+					)}
 				</Box>
+
+				{order.stages.length > 0 && (
+					<Box sx={{ mb: 2.5, overflowX: 'auto', pb: 0.5 }}>
+						<Stepper
+							activeStep={activeStepIdx === -1 ? order.stages.length : activeStepIdx}
+							alternativeLabel
+						>
+							{order.stages.map((st) => (
+								<Step
+									key={st.id}
+									completed={st.status === 'completed'}
+								>
+									<StepLabel
+										optional={
+											<Typography
+												variant="caption"
+												color="text.secondary"
+											>
+												{st.status === 'skipped'
+													? 'Skipped'
+													: `${fmtQty(st.received_total ?? 0)} / ${fmtQty(st.planned_qty)} ${st.uom_code ?? ''}`}
+											</Typography>
+										}
+									>
+										{st.category_name}
+									</StepLabel>
+								</Step>
+							))}
+						</Stepper>
+					</Box>
+				)}
+
 				<div className="grid grid-cols-2 gap-x-8 gap-y-3 md:grid-cols-4">
 					<Info
 						label="Sales order"
@@ -202,7 +308,7 @@ function JobWorkOrderDetailView() {
 				</div>
 			</Paper>
 
-			<Typography sx={{ fontWeight: 700, fontSize: 18, mt: 1 }}>Stages</Typography>
+			<Typography sx={{ fontWeight: 700, fontSize: 18, mt: 1 }}>Process Stages & Worker Execution</Typography>
 			<Stack spacing={1.5}>
 				{order.stages.map((s) => (
 					<StageCard
@@ -216,9 +322,113 @@ function JobWorkOrderDetailView() {
 						onEdit={() => openStage('edit', s)}
 						onReopen={() => openStage('reopen', s)}
 						onUnskip={() => doUnskip(s)}
+						onAssignWorker={() => openStage('assign', s)}
+						onOpenJobSheet={() => openStage('sheet', s)}
+						onIssueMaterial={(a) => setIssueTarget({ assignment: a, sheet: s.job_sheet })}
+						onReceiveMaterial={(a) => setReceiveTarget(a)}
+						onCancelAssignment={(a) => setCancelAssignTarget(a)}
 					/>
 				))}
 			</Stack>
+
+			{/* Linked Delivery Job Work Challans (Unified Bridge) */}
+			<Paper
+				variant="outlined"
+				sx={{ p: 2, borderRadius: 3 }}
+			>
+				<Stack
+					direction="row"
+					justifyContent="space-between"
+					alignItems="center"
+					flexWrap="wrap"
+					gap={1}
+					sx={{ mb: 1.5 }}
+				>
+					<Box>
+						<Typography sx={{ fontWeight: 700 }}>
+							Linked Delivery Job Work Challans ({deliveryChallans.length})
+						</Typography>
+						<Typography
+							variant="caption"
+							color="text.secondary"
+						>
+							External dispatch challans from the Delivery module linked to this job work order.
+						</Typography>
+					</Box>
+					{!closed && (
+						<Button
+							size="small"
+							variant="outlined"
+							component={Link}
+							to={`/apps/delivery/job-work?jobWorkOrder=${order.id}`}
+							startIcon={<FuseSvgIcon size={14}>lucide:truck</FuseSvgIcon>}
+							sx={{ textTransform: 'none' }}
+						>
+							Create / Link Delivery Challan
+						</Button>
+					)}
+				</Stack>
+				{deliveryChallans.length === 0 ? (
+					<Typography
+						variant="body2"
+						color="text.secondary"
+					>
+						No Delivery Job Work Challans linked yet.
+					</Typography>
+				) : (
+					<TableContainer>
+						<Table size="small">
+							<TableHead>
+								<TableRow>
+									<TableCell sx={{ fontWeight: 700 }}>DC Number</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>Supplier / Unit</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>Warehouse</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
+									<TableCell
+										align="right"
+										sx={{ fontWeight: 700 }}
+									>
+										Print
+									</TableCell>
+								</TableRow>
+							</TableHead>
+							<TableBody>
+								{deliveryChallans.map((dc) => (
+									<TableRow
+										key={dc.id}
+										hover
+									>
+										<TableCell>
+											<b>{dc.dc_number}</b>
+										</TableCell>
+										<TableCell>{fmtDate(dc.dc_date)}</TableCell>
+										<TableCell>{dc.supplier_name}</TableCell>
+										<TableCell>{dc.warehouse_name}</TableCell>
+										<TableCell>
+											<Chip
+												size="small"
+												label={dc.status}
+												variant="outlined"
+											/>
+										</TableCell>
+										<TableCell align="right">
+											<Button
+												size="small"
+												component={Link}
+												to={`/apps/delivery/job-work/${dc.id}/print`}
+												sx={{ textTransform: 'none' }}
+											>
+												Print DC
+											</Button>
+										</TableCell>
+									</TableRow>
+								))}
+							</TableBody>
+						</Table>
+					</TableContainer>
+				)}
+			</Paper>
 
 			<ReservationsPanel
 				orderId={order.id}
@@ -230,7 +440,7 @@ function JobWorkOrderDetailView() {
 				variant="outlined"
 				sx={{ p: 2, borderRadius: 3 }}
 			>
-				<Typography sx={{ fontWeight: 700, mb: 1 }}>Activity</Typography>
+				<Typography sx={{ fontWeight: 700, mb: 1 }}>Activity Trail</Typography>
 				{(order.logs ?? []).length === 0 && <Typography color="text.secondary">No activity yet.</Typography>}
 				<Stack spacing={0.75}>
 					{(order.logs ?? []).map((l) => (
@@ -251,6 +461,7 @@ function JobWorkOrderDetailView() {
 				</Stack>
 			</Paper>
 
+			{/* Stage & Operational Dialogs */}
 			<ConfirmStageDialog
 				open={dialog === 'confirm'}
 				stage={stage}
@@ -270,6 +481,37 @@ function JobWorkOrderDetailView() {
 				open={dialog === 'reopen'}
 				stage={stage}
 				onClose={() => setDialog(null)}
+			/>
+			<AssignWorkerDialog
+				open={dialog === 'assign'}
+				stage={stage}
+				order={order}
+				onClose={() => setDialog(null)}
+			/>
+			<JobSheetDialog
+				open={dialog === 'sheet'}
+				stage={stage}
+				onClose={() => setDialog(null)}
+			/>
+			<IssueMaterialDialog
+				open={!!issueTarget}
+				assignment={issueTarget?.assignment ?? null}
+				jobSheet={issueTarget?.sheet ?? null}
+				onClose={() => setIssueTarget(null)}
+			/>
+			<ReceiveMaterialDialog
+				open={!!receiveTarget}
+				assignment={receiveTarget}
+				onClose={() => setReceiveTarget(null)}
+			/>
+			<ReasonActionDialog
+				open={!!cancelAssignTarget}
+				title="Cancel worker assignment"
+				description={`Cancel assignment for ${cancelAssignTarget?.worker_name ?? ''}? Only open assignments without posted issues or receipts can be cancelled.`}
+				submitLabel="Cancel assignment"
+				saving={cancelAssign.isPending}
+				onClose={() => setCancelAssignTarget(null)}
+				onConfirm={doCancelAssignment}
 			/>
 			<EditOrderDialog
 				open={editOrder}

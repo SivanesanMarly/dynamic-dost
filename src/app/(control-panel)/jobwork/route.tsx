@@ -9,9 +9,13 @@ const JobWorkOrdersView = lazy(() => import('./components/views/JobWorkOrdersVie
 const JobWorkOrderCreateView = lazy(() => import('./components/views/JobWorkOrderCreateView'));
 const JobWorkOrderDetailView = lazy(() => import('./components/views/JobWorkOrderDetailView'));
 const JobWorkOperationsView = lazy(() => import('./components/views/JobWorkOperationsView'));
+const JobWorkIssuePrintView = lazy(() => import('./components/views/JobWorkIssuePrintView'));
+const JobWorkSheetPrintView = lazy(() => import('./components/views/JobWorkSheetPrintView'));
+const JobWorkBillPrintView = lazy(() => import('./components/views/JobWorkBillPrintView'));
 
 const route: FuseRouteItemType = {
 	path: 'apps/jobwork',
+	auth: ['admin', 'perm:jobwork.view'],
 	element: <Outlet />,
 	children: [
 		{
@@ -33,11 +37,24 @@ const route: FuseRouteItemType = {
 		{
 			// must stay above ':orderId' so "new" is not read as an id
 			path: 'orders/new',
+			auth: ['admin', 'perm:jobwork.order.create'],
 			element: <JobWorkOrderCreateView />
 		},
 		{
 			path: 'orders/:orderId',
 			element: <JobWorkOrderDetailView />
+		},
+		{
+			path: 'print/issue/:issueId',
+			element: <JobWorkIssuePrintView />
+		},
+		{
+			path: 'print/sheet/:stageId',
+			element: <JobWorkSheetPrintView />
+		},
+		{
+			path: 'print/bill/:billId',
+			element: <JobWorkBillPrintView />
 		}
 	]
 };

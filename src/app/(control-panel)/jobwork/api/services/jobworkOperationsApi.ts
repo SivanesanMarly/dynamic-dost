@@ -1,15 +1,138 @@
 import api from '@/utils/api';
-import type { JobWorkAssignment, JobWorkBill, JobWorkIssue, JobWorkReceipt, JobWorkShortage } from '../types';
+import type {
+	JobWorkAssignment,
+	JobWorkBill,
+	JobWorkDashboard,
+	JobWorkIssue,
+	JobWorkJobSheet,
+	JobWorkReceipt,
+	JobWorkShortage,
+	ZipEndType
+} from '../types';
 
 type Resource = 'assignments' | 'issues' | 'receipts' | 'shortages' | 'sheets' | 'bills';
+type QueryParams = Record<string, string | number | boolean | undefined | null>;
+
 const url = (resource: Resource) => `jobwork/operations/${resource}/`;
 
+function cleanParams(params?: QueryParams): Record<string, string> | undefined {
+	if (!params) return undefined;
+	const out: Record<string, string> = {};
+	Object.entries(params).forEach(([k, v]) => {
+		if (v !== undefined && v !== null && v !== '') {
+			out[k] = String(v);
+		}
+	});
+	return Object.keys(out).length ? out : undefined;
+}
+
+export interface CreateAssignmentPayload {
+	stage: number;
+	worker: number;
+	job_type: number;
+	assigned_qty: string | number;
+	rate?: string | number | null;
+	due_date?: string | null;
+	notes?: string;
+}
+
+export interface CreateIssuePayload {
+	assignment: number;
+	warehouse: number;
+	issue_date?: string;
+	expected_return_date?: string | null;
+	transport_name?: string;
+	lr_number?: string;
+	vehicle_number?: string;
+	driver_name?: string;
+	delivery_challan?: number | null;
+	remarks?: string;
+	lines: {
+		product: number;
+		uom: number;
+		qty: string | number;
+		rolls_issued?: string | number;
+		pullers_issued?: string | number;
+		deduction_rate?: string | number;
+	}[];
+}
+
+export interface CreateReceiptPayload {
+	assignment: number;
+	warehouse: number;
+	output_product: number;
+	uom: number;
+	receipt_date?: string;
+	good_qty: string | number;
+	waste_qty?: string | number;
+	rejected_qty?: string | number;
+	rolls_used?: string | number;
+	pullers_used?: string | number;
+	remarks?: string;
+}
+
+export interface GenerateJobSheetPayload {
+	stage: number;
+	cut_length_inches: string | number;
+	zip_end_type?: ZipEndType;
+}
+
+export interface CreateBillPayload {
+	worker: number;
+	receipt_ids: number[];
+	bill_date?: string;
+	gst_percent?: string | number;
+	tds_percent?: string | number;
+	remarks?: string;
+}
+
 export const jobworkOperationsApi = {
-	list: <T>(resource: Resource): Promise<T[]> => api.get(url(resource)).json(),
+	dashboard: (): Promise<JobWorkDashboard> => api.get('jobwork/dashboard/').json(),
+
+	list: <T>(resource: Resource, params?: QueryParams): Promise<T[]> =>
+		api.get(url(resource), { searchParams: cleanParams(params) }).json(),
+
+	get: <T>(resource: Resource, id: number): Promise<T> => api.get(`${url(resource)}${id}/`).json(),
+
 	create: <T>(resource: Resource, data: unknown): Promise<T> => api.post(url(resource), { json: data }).json(),
-	assignments: () => jobworkOperationsApi.list<JobWorkAssignment>('assignments'),
-	issues: () => jobworkOperationsApi.list<JobWorkIssue>('issues'),
-	receipts: () => jobworkOperationsApi.list<JobWorkReceipt>('receipts'),
-	shortages: () => jobworkOperationsApi.list<JobWorkShortage>('shortages'),
-	bills: () => jobworkOperationsApi.list<JobWorkBill>('bills')
+
+	action: <T>(resource: Resource, id: number, actionName: string, data?: unknown): Promise<T> =>
+		api.post(`${url(resource)}${id}/${actionName}/`, { json: data ?? {} }).json(),
+
+	assignments: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkAssignment>('assignments', params),
+	issues: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkIssue>('issues', params),
+	receipts: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkReceipt>('receipts', params),
+	shortages: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkShortage>('shortages', params),
+	sheets: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkJobSheet>('sheets', params),
+	bills: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkBill>('bills', params),
+
+	getIssue: (id: number) => jobworkOperationsApi.get<JobWorkIssue>('issues', id),
+	getSheet: (idOrStageId: number) => jobworkOperationsApi.get<JobWorkJobSheet>('sheets', idOrStageId),
+	getBill: (id: number) => jobworkOperationsApi.get<JobWorkBill>('bills', id),
+
+	createAssignment: (data: CreateAssignmentPayload) =>
+		jobworkOperationsApi.create<JobWorkAssignment>('assignments', data),
+	cancelAssignment: (id: number, reason: string) =>
+		jobworkOperationsApi.action<JobWorkAssignment>('assignments', id, 'cancel', { reason }),
+
+	createIssue: (data: CreateIssuePayload) => jobworkOperationsApi.create<JobWorkIssue>('issues', data),
+	createReceipt: (data: CreateReceiptPayload) => jobworkOperationsApi.create<JobWorkReceipt>('receipts', data),
+	generateSheet: (data: GenerateJobSheetPayload) => jobworkOperationsApi.create<JobWorkJobSheet>('sheets', data),
+
+	waiveShortage: (id: number, reason: string) =>
+		jobworkOperationsApi.action<JobWorkShortage>('shortages', id, 'waive', { reason }),
+
+	createBill: (data: CreateBillPayload) => jobworkOperationsApi.create<JobWorkBill>('bills', data),
+	approveBill: (id: number) => jobworkOperationsApi.action<JobWorkBill>('bills', id, 'approve'),
+	payBill: (id: number, payment_mode: string, payment_reference: string) =>
+		jobworkOperationsApi.action<JobWorkBill>('bills', id, 'pay', { payment_mode, payment_reference }),
+	cancelBill: (id: number, reason: string) =>
+		jobworkOperationsApi.action<JobWorkBill>('bills', id, 'cancel', { reason }),
+
+	currentWorkerRate: (workerId: number, jobTypeId: number): Promise<{ rate: string; source: string; rate_id: number | null }> =>
+		api
+			.get('jobwork/rates/current/', {
+				searchParams: { worker: String(workerId), job_type: String(jobTypeId) }
+			})
+			.json()
 };

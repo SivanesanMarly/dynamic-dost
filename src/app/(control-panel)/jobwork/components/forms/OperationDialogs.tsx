@@ -1,0 +1,1442 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+	Alert,
+	Autocomplete,
+	Box,
+	Button,
+	Checkbox,
+	Chip,
+	Divider,
+	IconButton,
+	MenuItem,
+	Paper,
+	Stack,
+	Table,
+	TableBody,
+	TableCell,
+	TableContainer,
+	TableHead,
+	TableRow,
+	TextField,
+	Typography
+} from '@mui/material';
+import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
+import { enqueueSnackbar } from 'notistack';
+import { useNavigate } from 'react-router';
+import { useWarehousesMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
+import { useProducts } from '@/app/(control-panel)/products/api/hooks/useProducts';
+import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
+import { useJobWorkDCPage } from '@/app/(control-panel)/delivery/api/hooks/useDelivery';
+import type { Product, UnitOfMeasure } from '@/app/(control-panel)/products/api/types';
+import FormDialog from '../ui/FormDialog';
+import { fmtCurrency, fmtDate, fmtQty } from '../ui/format';
+import { YieldChip } from '../ui/StatusChips';
+import { useJobWorkers, useJobWorkTypes } from '../../api/hooks/useJobWork';
+import {
+	useCreateAssignment,
+	useCreateBill,
+	useCreateIssue,
+	useCreateReceipt,
+	useGenerateJobSheet,
+	useJobWorkReceipts,
+	usePayBill
+} from '../../api/hooks/useJobWorkOperations';
+import { getErrorMessage } from '../../api/services/jobworkApi';
+import { jobworkOperationsApi } from '../../api/services/jobworkOperationsApi';
+import type {
+	JobWorkAssignment,
+	JobWorkBill,
+	JobWorkJobSheet,
+	JobWorkOrder,
+	JobWorkStage,
+	ZipEndType
+} from '../../api/types';
+
+type WhOpt = { id: number; name: string; code: string };
+const todayStr = () => new Date().toISOString().split('T')[0];
+
+const fail = async (e: unknown) => enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
+
+/* ───────────────────────── 1. Assign Worker Dialog ───────────────────────── */
+export function AssignWorkerDialog({
+	open,
+	stage,
+	order,
+	onClose
+}: {
+	open: boolean;
+	stage: JobWorkStage | null;
+	order: JobWorkOrder | null;
+	onClose: () => void;
+}) {
+	const { data: allWorkers = [] } = useJobWorkers();
+	const { data: allTypes = [] } = useJobWorkTypes();
+	const create = useCreateAssignment();
+
+	const eligibleWorkers = useMemo(
+		() => allWorkers.filter((w) => w.is_active && (!stage || w.categories.includes(stage.category))),
+		[allWorkers, stage]
+	);
+	const eligibleTypes = useMemo(
+		() => allTypes.filter((t) => t.is_active && (!stage || t.category === stage.category)),
+		[allTypes, stage]
+	);
+
+	const planned = Number(stage?.planned_qty ?? order?.qty_for_job_work ?? 0);
+	const alreadyAssigned = Number(stage?.assigned_total ?? 0);
+	const remaining = Math.max(0, planned - alreadyAssigned);
+
+	const [workerId, setWorkerId] = useState<number | null>(null);
+	const [typeId, setTypeId] = useState<number | null>(null);
+	const [qty, setQty] = useState('');
+	const [rate, setRate] = useState('');
+	const [rateSource, setRateSource] = useState<string>('');
+	const [dueDate, setDueDate] = useState('');
+	const [notes, setNotes] = useState('');
+
+	useEffect(() => {
+		if (open && stage) {
+			setWorkerId(null);
+			setTypeId(eligibleTypes.length === 1 ? (eligibleTypes[0].id ?? null) : null);
+			setQty(remaining > 0 ? String(remaining) : '');
+			setRate('');
+			setRateSource('');
+			setDueDate(stage.due_date ?? order?.due_date ?? '');
+			setNotes('');
+		}
+	}, [open, stage, order, remaining, eligibleTypes.length]);
+
+	// Auto-fetch current worker rate whenever worker + job type are selected
+	useEffect(() => {
+		let cancelled = false;
+		if (!open || !workerId || !typeId) return;
+		jobworkOperationsApi
+			.currentWorkerRate(workerId, typeId)
+			.then((res) => {
+				if (!cancelled) {
+					setRate(String(res.rate ?? ''));
+					setRateSource(res.source === 'worker_rate' ? 'Worker special rate' : 'Work type default rate');
+				}
+			})
+			.catch(() => {
+				/* ignore rate lookup error */
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open, workerId, typeId]);
+
+	if (!stage) return null;
+
+	const submit = async () => {
+		if (!workerId || !typeId || !qty || Number(qty) <= 0) {
+			enqueueSnackbar('Select worker, work type, and a positive quantity', { variant: 'warning' });
+			return;
+		}
+		try {
+			await create.mutateAsync({
+				stage: stage.id,
+				worker: workerId,
+				job_type: typeId,
+				assigned_qty: qty,
+				rate: rate === '' ? undefined : rate,
+				due_date: dueDate || null,
+				notes
+			});
+			enqueueSnackbar('Worker assigned to stage', { variant: 'success' });
+			onClose();
+		} catch (e) {
+			await fail(e);
+		}
+	};
+
+	const estCost = Number(qty || 0) * Number(rate || 0);
+
+	return (
+		<FormDialog
+			open={open}
+			title={`Assign Worker — ${stage.category_name}`}
+			submitLabel="Assign worker"
+			saving={create.isPending}
+			onClose={onClose}
+			onSubmit={submit}
+			maxWidth="sm"
+		>
+			<Alert severity="info">
+				Planned: <b>{fmtQty(planned)} {stage.uom_code ?? order?.uom_code ?? ''}</b> · Already assigned:{' '}
+				<b>{fmtQty(alreadyAssigned)}</b> · Remaining: <b>{fmtQty(remaining)}</b>
+			</Alert>
+
+			{eligibleWorkers.length === 0 && (
+				<Alert severity="warning">
+					No active job workers are mapped to category “{stage.category_name}”. Map a worker in Job Work
+					Masters first.
+				</Alert>
+			)}
+
+			<Autocomplete
+				options={eligibleWorkers}
+				getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.city ? ` (${o.city})` : ''}`}
+				value={eligibleWorkers.find((w) => w.id === workerId) ?? null}
+				onChange={(_, v) => setWorkerId(v?.id ?? null)}
+				renderInput={(p) => (
+					<TextField
+						{...p}
+						label="Job Worker *"
+					/>
+				)}
+			/>
+
+			<Autocomplete
+				options={eligibleTypes}
+				getOptionLabel={(o) => `${o.code} · ${o.name} (₹${fmtQty(o.default_rate, 4)} / ${o.uom_code ?? ''})`}
+				value={eligibleTypes.find((t) => t.id === typeId) ?? null}
+				onChange={(_, v) => setTypeId(v?.id ?? null)}
+				renderInput={(p) => (
+					<TextField
+						{...p}
+						label="Job Work Type *"
+					/>
+				)}
+			/>
+
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<TextField
+					label={`Assigned Quantity (${stage.uom_code ?? order?.uom_code ?? ''}) *`}
+					type="number"
+					value={qty}
+					onChange={(e) => setQty(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+				/>
+				<TextField
+					label="Rate (₹ / unit)"
+					type="number"
+					value={rate}
+					onChange={(e) => {
+						setRate(e.target.value);
+						setRateSource('Manual override');
+					}}
+					helperText={rateSource || 'Auto-fills from Worker Rate master'}
+					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+				/>
+			</div>
+
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<TextField
+					label="Due Date"
+					type="date"
+					value={dueDate}
+					onChange={(e) => setDueDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+				<Box
+					sx={{
+						p: 1.5,
+						borderRadius: 2,
+						bgcolor: 'action.hover',
+						display: 'flex',
+						flexDirection: 'column',
+						justifyContent: 'center'
+					}}
+				>
+					<Typography
+						variant="caption"
+						color="text.secondary"
+					>
+						Estimated Labor Cost
+					</Typography>
+					<Typography sx={{ fontWeight: 700, fontSize: 16 }}>{fmtCurrency(estCost)}</Typography>
+				</Box>
+			</div>
+
+			<TextField
+				label="Instructions / Notes"
+				value={notes}
+				onChange={(e) => setNotes(e.target.value)}
+				multiline
+				minRows={2}
+			/>
+		</FormDialog>
+	);
+}
+
+/* ───────────────────────── 2. Issue Material (Outward DC) Dialog ───────────────────────── */
+type IssueLineForm = {
+	product: number | null;
+	uom: number | null;
+	qty: string;
+	rolls_issued: string;
+	pullers_issued: string;
+	deduction_rate: string;
+};
+
+const EMPTY_ISSUE_LINE: IssueLineForm = {
+	product: null,
+	uom: null,
+	qty: '',
+	rolls_issued: '0',
+	pullers_issued: '0',
+	deduction_rate: '0'
+};
+
+export function IssueMaterialDialog({
+	open,
+	assignment,
+	jobSheet,
+	onClose
+}: {
+	open: boolean;
+	assignment: JobWorkAssignment | null;
+	jobSheet?: JobWorkJobSheet | null;
+	onClose: () => void;
+}) {
+	const { data: warehouses = [] } = useWarehousesMinimal();
+	const { data: products = [] } = useProducts();
+	const { data: uoms = [] } = useUoms();
+	const { data: dcPage } = useJobWorkDCPage({});
+	const create = useCreateIssue();
+
+	const deliveryChallans = useMemo(() => {
+		const raw = (dcPage as { results?: { id: number; dc_number: string; supplier_name?: string }[] } | undefined)
+			?.results;
+		return Array.isArray(raw) ? raw : [];
+	}, [dcPage]);
+
+	const [warehouseId, setWarehouseId] = useState<number | null>(null);
+	const [issueDate, setIssueDate] = useState(todayStr());
+	const [expectedReturnDate, setExpectedReturnDate] = useState('');
+	const [transportName, setTransportName] = useState('');
+	const [lrNumber, setLrNumber] = useState('');
+	const [vehicleNumber, setVehicleNumber] = useState('');
+	const [driverName, setDriverName] = useState('');
+	const [deliveryChallanId, setDeliveryChallanId] = useState<number | null>(null);
+	const [remarks, setRemarks] = useState('');
+	const [lines, setLines] = useState<IssueLineForm[]>([{ ...EMPTY_ISSUE_LINE }]);
+
+	useEffect(() => {
+		if (open) {
+			setWarehouseId(null);
+			setIssueDate(todayStr());
+			setExpectedReturnDate(assignment?.due_date ?? '');
+			setTransportName('');
+			setLrNumber('');
+			setVehicleNumber('');
+			setDriverName('');
+			setDeliveryChallanId(null);
+			setRemarks('');
+			setLines([{ ...EMPTY_ISSUE_LINE }]);
+		}
+	}, [open, assignment]);
+
+	if (!assignment) return null;
+
+	const fillFromSheet = () => {
+		if (!jobSheet || !jobSheet.lines.length) return;
+		const mapped: IssueLineForm[] = jobSheet.lines.map((l) => {
+			const prod = (products as Product[]).find((p) => p.id === l.product);
+			const matchedUom =
+				(uoms as UnitOfMeasure[]).find((u) => u.code?.toLowerCase() === l.uom?.toLowerCase()) ??
+				(uoms as UnitOfMeasure[]).find((u) => u.id === prod?.base_uom);
+			return {
+				product: l.product,
+				uom: matchedUom?.id ?? null,
+				qty: String(l.required_qty),
+				rolls_issued: '0',
+				pullers_issued: '0',
+				deduction_rate: '0'
+			};
+		});
+		setLines(mapped);
+		enqueueSnackbar(`Populated ${mapped.length} BOM line(s) from Cutting Job Sheet`, { variant: 'info' });
+	};
+
+	const updateLine = (idx: number, patch: Partial<IssueLineForm>) =>
+		setLines((prev) => prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)));
+
+	const submit = async () => {
+		if (!warehouseId) {
+			enqueueSnackbar('Select source warehouse', { variant: 'warning' });
+			return;
+		}
+		const validLines = lines.filter((l) => l.product && l.uom && Number(l.qty) > 0);
+		if (!validLines.length) {
+			enqueueSnackbar('Add at least one raw material line with positive quantity', { variant: 'warning' });
+			return;
+		}
+		try {
+			await create.mutateAsync({
+				assignment: assignment.id,
+				warehouse: warehouseId,
+				issue_date: issueDate,
+				expected_return_date: expectedReturnDate || null,
+				transport_name: transportName,
+				lr_number: lrNumber,
+				vehicle_number: vehicleNumber,
+				driver_name: driverName,
+				delivery_challan: deliveryChallanId,
+				remarks,
+				lines: validLines.map((l) => ({
+					product: l.product!,
+					uom: l.uom!,
+					qty: l.qty,
+					rolls_issued: l.rolls_issued || '0',
+					pullers_issued: l.pullers_issued || '0',
+					deduction_rate: l.deduction_rate || '0'
+				}))
+			});
+			enqueueSnackbar('Outward Material Issue DC posted & stock deducted', { variant: 'success' });
+			onClose();
+		} catch (e) {
+			await fail(e);
+		}
+	};
+
+	return (
+		<FormDialog
+			open={open}
+			title={`Issue Material (Outward DC) — ${assignment.worker_name}`}
+			submitLabel="Post Issue DC"
+			saving={create.isPending}
+			onClose={onClose}
+			onSubmit={submit}
+			maxWidth="md"
+		>
+			<Alert severity="info">
+				Order <b>{assignment.order_number}</b> · Stage <b>{assignment.stage_name}</b> · Assigned:{' '}
+				<b>
+					{fmtQty(assignment.assigned_qty)} {assignment.uom_code}
+				</b>{' '}
+				({assignment.job_type_name}). Stock will be deducted atomically from the selected warehouse.
+			</Alert>
+
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<Autocomplete
+					options={warehouses as WhOpt[]}
+					getOptionLabel={(o) => `${o.code} · ${o.name}`}
+					value={(warehouses as WhOpt[]).find((w) => w.id === warehouseId) ?? null}
+					onChange={(_, v) => setWarehouseId(v?.id ?? null)}
+					renderInput={(p) => (
+						<TextField
+							{...p}
+							label="Source Warehouse *"
+						/>
+					)}
+				/>
+				<TextField
+					label="Issue Date *"
+					type="date"
+					value={issueDate}
+					onChange={(e) => setIssueDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+				<TextField
+					label="Expected Return Date"
+					type="date"
+					value={expectedReturnDate}
+					onChange={(e) => setExpectedReturnDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+			</div>
+
+			<Stack
+				direction="row"
+				justifyContent="space-between"
+				alignItems="center"
+				flexWrap="wrap"
+				gap={1}
+			>
+				<Typography sx={{ fontWeight: 700, fontSize: 14 }}>Raw Materials Issued</Typography>
+				<Stack
+					direction="row"
+					spacing={1}
+				>
+					{jobSheet && jobSheet.lines.length > 0 && (
+						<Button
+							size="small"
+							variant="outlined"
+							onClick={fillFromSheet}
+							startIcon={<FuseSvgIcon size={15}>lucide:sparkles</FuseSvgIcon>}
+							sx={{ textTransform: 'none' }}
+						>
+							Fill from Cutting Job Sheet ({jobSheet.lines.length})
+						</Button>
+					)}
+					<Button
+						size="small"
+						variant="outlined"
+						onClick={() => setLines((prev) => [...prev, { ...EMPTY_ISSUE_LINE }])}
+						startIcon={<FuseSvgIcon size={15}>lucide:plus</FuseSvgIcon>}
+						sx={{ textTransform: 'none' }}
+					>
+						Add line
+					</Button>
+				</Stack>
+			</Stack>
+
+			<Stack spacing={1.5}>
+				{lines.map((line, idx) => (
+					<Paper
+						key={idx}
+						variant="outlined"
+						sx={{ p: 1.5, borderRadius: 2 }}
+					>
+						<div className="grid grid-cols-1 gap-2 sm:grid-cols-12 items-center">
+							<Box className="sm:col-span-4">
+								<Autocomplete
+									size="small"
+									options={products as Product[]}
+									getOptionLabel={(o) => `${o.product_code ?? ''} · ${o.name}`}
+									value={(products as Product[]).find((p) => p.id === line.product) ?? null}
+									onChange={(_, v) =>
+										updateLine(idx, {
+											product: v?.id ?? null,
+											uom: v?.base_uom ?? line.uom
+										})
+									}
+									renderInput={(p) => (
+										<TextField
+											{...p}
+											label="Material *"
+										/>
+									)}
+								/>
+							</Box>
+							<Box className="sm:col-span-2">
+								<Autocomplete
+									size="small"
+									options={uoms as UnitOfMeasure[]}
+									getOptionLabel={(o) => o.code}
+									value={(uoms as UnitOfMeasure[]).find((u) => u.id === line.uom) ?? null}
+									onChange={(_, v) => updateLine(idx, { uom: v?.id ?? null })}
+									renderInput={(p) => (
+										<TextField
+											{...p}
+											label="UOM *"
+										/>
+									)}
+								/>
+							</Box>
+							<Box className="sm:col-span-2">
+								<TextField
+									size="small"
+									label="Qty *"
+									type="number"
+									fullWidth
+									value={line.qty}
+									onChange={(e) => updateLine(idx, { qty: e.target.value })}
+									slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+								/>
+							</Box>
+							<Box className="sm:col-span-1">
+								<TextField
+									size="small"
+									label="Rolls"
+									type="number"
+									fullWidth
+									value={line.rolls_issued}
+									onChange={(e) => updateLine(idx, { rolls_issued: e.target.value })}
+								/>
+							</Box>
+							<Box className="sm:col-span-1">
+								<TextField
+									size="small"
+									label="Pullers"
+									type="number"
+									fullWidth
+									value={line.pullers_issued}
+									onChange={(e) => updateLine(idx, { pullers_issued: e.target.value })}
+								/>
+							</Box>
+							<Box className="sm:col-span-1">
+								<TextField
+									size="small"
+									label="Ded ₹"
+									type="number"
+									fullWidth
+									value={line.deduction_rate}
+									onChange={(e) => updateLine(idx, { deduction_rate: e.target.value })}
+								/>
+							</Box>
+							<Box className="sm:col-span-1 text-right">
+								<IconButton
+									size="small"
+									color="error"
+									disabled={lines.length === 1}
+									onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+								>
+									<FuseSvgIcon size={16}>lucide:trash-2</FuseSvgIcon>
+								</IconButton>
+							</Box>
+						</div>
+					</Paper>
+				))}
+			</Stack>
+
+			<Divider />
+			<Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>
+				Dispatch / GST Challan & Legacy DC Link (Optional)
+			</Typography>
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+				<TextField
+					size="small"
+					label="Transport / Courier"
+					value={transportName}
+					onChange={(e) => setTransportName(e.target.value)}
+				/>
+				<TextField
+					size="small"
+					label="LR / Waybill No."
+					value={lrNumber}
+					onChange={(e) => setLrNumber(e.target.value)}
+				/>
+				<TextField
+					size="small"
+					label="Vehicle No."
+					value={vehicleNumber}
+					onChange={(e) => setVehicleNumber(e.target.value)}
+				/>
+				<TextField
+					size="small"
+					label="Driver Name"
+					value={driverName}
+					onChange={(e) => setDriverName(e.target.value)}
+				/>
+			</div>
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<Autocomplete
+					size="small"
+					options={deliveryChallans}
+					getOptionLabel={(o) => `${o.dc_number}${o.supplier_name ? ` · ${o.supplier_name}` : ''}`}
+					value={deliveryChallans.find((c) => c.id === deliveryChallanId) ?? null}
+					onChange={(_, v) => setDeliveryChallanId(v?.id ?? null)}
+					renderInput={(p) => (
+						<TextField
+							{...p}
+							label="Link Delivery Job Work Challan (optional)"
+						/>
+					)}
+				/>
+				<TextField
+					size="small"
+					label="Remarks"
+					value={remarks}
+					onChange={(e) => setRemarks(e.target.value)}
+				/>
+			</div>
+		</FormDialog>
+	);
+}
+
+/* ───────────────────────── 3. Receive Material (Inward DC) Dialog ───────────────────────── */
+export function ReceiveMaterialDialog({
+	open,
+	assignment,
+	onClose
+}: {
+	open: boolean;
+	assignment: JobWorkAssignment | null;
+	onClose: () => void;
+}) {
+	const { data: warehouses = [] } = useWarehousesMinimal();
+	const { data: products = [] } = useProducts();
+	const { data: uoms = [] } = useUoms();
+	const create = useCreateReceipt();
+
+	const [warehouseId, setWarehouseId] = useState<number | null>(null);
+	const [productId, setProductId] = useState<number | null>(null);
+	const [uomId, setUomId] = useState<number | null>(null);
+	const [receiptDate, setReceiptDate] = useState(todayStr());
+	const [goodQty, setGoodQty] = useState('');
+	const [wasteQty, setWasteQty] = useState('0');
+	const [rejectedQty, setRejectedQty] = useState('0');
+	const [rollsUsed, setRollsUsed] = useState('0');
+	const [pullersUsed, setPullersUsed] = useState('0');
+	const [remarks, setRemarks] = useState('');
+
+	useEffect(() => {
+		if (open && assignment) {
+			setWarehouseId(null);
+			setProductId(assignment.product_id ?? null);
+			setUomId(assignment.order_uom_id ?? null);
+			setReceiptDate(todayStr());
+			setGoodQty(Number(assignment.pending_qty) > 0 ? String(assignment.pending_qty) : '');
+			setWasteQty('0');
+			setRejectedQty('0');
+			setRollsUsed('0');
+			setPullersUsed('0');
+			setRemarks('');
+		}
+	}, [open, assignment]);
+
+	if (!assignment) return null;
+
+	const g = Number(goodQty || 0);
+	const w = Number(wasteQty || 0);
+	const r = Number(rejectedQty || 0);
+	const totalOut = g + w + r;
+	const yieldPct = totalOut > 0 ? (g / totalOut) * 100 : 100;
+
+	const submit = async () => {
+		if (!warehouseId || !productId || !uomId) {
+			enqueueSnackbar('Select warehouse, output product, and UOM', { variant: 'warning' });
+			return;
+		}
+		if (totalOut <= 0) {
+			enqueueSnackbar('Enter a positive good, waste, or rejected quantity', { variant: 'warning' });
+			return;
+		}
+		try {
+			await create.mutateAsync({
+				assignment: assignment.id,
+				warehouse: warehouseId,
+				output_product: productId,
+				uom: uomId,
+				receipt_date: receiptDate,
+				good_qty: goodQty || '0',
+				waste_qty: wasteQty || '0',
+				rejected_qty: rejectedQty || '0',
+				rolls_used: rollsUsed || '0',
+				pullers_used: pullersUsed || '0',
+				remarks
+			});
+			enqueueSnackbar('Inward Receipt DC posted & good stock added', { variant: 'success' });
+			onClose();
+		} catch (e) {
+			await fail(e);
+		}
+	};
+
+	return (
+		<FormDialog
+			open={open}
+			title={`Receive Finished / WIP Output — ${assignment.worker_name}`}
+			submitLabel="Post Receipt DC"
+			saving={create.isPending}
+			onClose={onClose}
+			onSubmit={submit}
+			maxWidth="sm"
+		>
+			<Alert severity="info">
+				Assigned: <b>{fmtQty(assignment.assigned_qty)}</b> · Received so far:{' '}
+				<b>{fmtQty(assignment.received_qty)}</b> · Pending: <b>{fmtQty(assignment.pending_qty)}</b>. Shortages
+				are reconciled cumulatively once the assignment completes.
+			</Alert>
+
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<Autocomplete
+					options={warehouses as WhOpt[]}
+					getOptionLabel={(o) => `${o.code} · ${o.name}`}
+					value={(warehouses as WhOpt[]).find((wh) => wh.id === warehouseId) ?? null}
+					onChange={(_, v) => setWarehouseId(v?.id ?? null)}
+					renderInput={(p) => (
+						<TextField
+							{...p}
+							label="Receiving Warehouse *"
+						/>
+					)}
+				/>
+				<TextField
+					label="Receipt Date *"
+					type="date"
+					value={receiptDate}
+					onChange={(e) => setReceiptDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+			</div>
+
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<Box className="sm:col-span-2">
+					<Autocomplete
+						options={products as Product[]}
+						getOptionLabel={(o) => `${o.product_code ?? ''} · ${o.name}`}
+						value={(products as Product[]).find((p) => p.id === productId) ?? null}
+						onChange={(_, v) => {
+							setProductId(v?.id ?? null);
+							if (v?.base_uom) setUomId(v.base_uom);
+						}}
+						renderInput={(p) => (
+							<TextField
+								{...p}
+								label="Output Product *"
+							/>
+						)}
+					/>
+				</Box>
+				<Autocomplete
+					options={uoms as UnitOfMeasure[]}
+					getOptionLabel={(o) => o.code}
+					value={(uoms as UnitOfMeasure[]).find((u) => u.id === uomId) ?? null}
+					onChange={(_, v) => setUomId(v?.id ?? null)}
+					renderInput={(p) => (
+						<TextField
+							{...p}
+							label="UOM *"
+						/>
+					)}
+				/>
+			</div>
+
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<TextField
+					label="Good Qty *"
+					type="number"
+					value={goodQty}
+					onChange={(e) => setGoodQty(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+				/>
+				<TextField
+					label="Waste Qty"
+					type="number"
+					value={wasteQty}
+					onChange={(e) => setWasteQty(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+				/>
+				<TextField
+					label="Rejected Qty"
+					type="number"
+					value={rejectedQty}
+					onChange={(e) => setRejectedQty(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+				/>
+			</div>
+
+			<Stack
+				direction="row"
+				spacing={1.5}
+				alignItems="center"
+			>
+				<YieldChip pct={yieldPct} />
+				<Typography
+					variant="caption"
+					color="text.secondary"
+				>
+					Estimated billable value: <b>{fmtCurrency(g * Number(assignment.rate || 0))}</b> (@{' '}
+					{fmtCurrency(assignment.rate)} / unit)
+				</Typography>
+			</Stack>
+
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<TextField
+					label="Rolls Used"
+					type="number"
+					value={rollsUsed}
+					onChange={(e) => setRollsUsed(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+				/>
+				<TextField
+					label="Pullers Used"
+					type="number"
+					value={pullersUsed}
+					onChange={(e) => setPullersUsed(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+				/>
+			</div>
+
+			<TextField
+				label="Quality / Receipt Remarks"
+				value={remarks}
+				onChange={(e) => setRemarks(e.target.value)}
+				multiline
+				minRows={2}
+			/>
+		</FormDialog>
+	);
+}
+
+/* ───────────────────────── 4. Cutting / Production Job Sheet Dialog ───────────────────────── */
+export function JobSheetDialog({
+	open,
+	stage,
+	onClose
+}: {
+	open: boolean;
+	stage: JobWorkStage | null;
+	onClose: () => void;
+}) {
+	const navigate = useNavigate();
+	const generate = useGenerateJobSheet();
+	const [cutLength, setCutLength] = useState('');
+	const [zipEndType, setZipEndType] = useState<ZipEndType>('none');
+	const [sheet, setSheet] = useState<JobWorkJobSheet | null>(null);
+
+	useEffect(() => {
+		if (open && stage) {
+			setSheet(stage.job_sheet ?? null);
+			setCutLength(stage.job_sheet ? String(stage.job_sheet.cut_length_inches) : '');
+			setZipEndType(stage.job_sheet?.zip_end_type ?? 'none');
+		}
+	}, [open, stage]);
+
+	if (!stage) return null;
+
+	const submit = async () => {
+		if (!cutLength || Number(cutLength) <= 0) {
+			enqueueSnackbar('Enter a positive cut length in inches', { variant: 'warning' });
+			return;
+		}
+		try {
+			const res = await generate.mutateAsync({
+				stage: stage.id,
+				cut_length_inches: cutLength,
+				zip_end_type: zipEndType
+			});
+			setSheet(res);
+			enqueueSnackbar('Cutting Job Sheet generated from active BOM & Roll Spec', { variant: 'success' });
+		} catch (e) {
+			await fail(e);
+		}
+	};
+
+	return (
+		<FormDialog
+			open={open}
+			title={`Cutting / Production Job Sheet — ${stage.category_name}`}
+			submitLabel={sheet ? 'Recalculate Sheet' : 'Generate Sheet'}
+			saving={generate.isPending}
+			onClose={onClose}
+			onSubmit={submit}
+			maxWidth="md"
+		>
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<TextField
+					label="Cut Length (inches) *"
+					type="number"
+					value={cutLength}
+					onChange={(e) => setCutLength(e.target.value)}
+					slotProps={{ htmlInput: { min: 0.1, step: '0.25' } }}
+				/>
+				<TextField
+					select
+					label="Zip End Margin Type"
+					value={zipEndType}
+					onChange={(e) => setZipEndType(e.target.value as ZipEndType)}
+				>
+					<MenuItem value="none">Standard (No extra margin)</MenuItem>
+					<MenuItem value="open_end">Open-End Margin (from Item Roll Spec)</MenuItem>
+					<MenuItem value="close_end">Close-End Margin (from Item Roll Spec)</MenuItem>
+				</TextField>
+			</div>
+
+			{sheet && (
+				<Paper
+					variant="outlined"
+					sx={{ p: 2, borderRadius: 2.5, bgcolor: 'action.hover' }}
+				>
+					<Stack
+						direction="row"
+						justifyContent="space-between"
+						alignItems="center"
+						sx={{ mb: 1.5 }}
+					>
+						<Box>
+							<Typography sx={{ fontWeight: 700, fontSize: 15 }}>
+								Roll Calculation · BOM {sheet.bom_code ?? '—'}
+							</Typography>
+							<Typography
+								variant="caption"
+								color="text.secondary"
+							>
+								Cut {fmtQty(sheet.cut_length_inches)}″ + Margin {fmtQty(sheet.margin_inches)}″ ·{' '}
+								{fmtQty(sheet.inches_per_roll)}″ / roll
+							</Typography>
+						</Box>
+						<Button
+							size="small"
+							variant="contained"
+							startIcon={<FuseSvgIcon size={15}>lucide:printer</FuseSvgIcon>}
+							onClick={() => {
+								onClose();
+								navigate(`/apps/jobwork/print/sheet/${sheet.stage}`);
+							}}
+							sx={{ textTransform: 'none' }}
+						>
+							Print Job Sheet
+						</Button>
+					</Stack>
+
+					<div className="grid grid-cols-2 gap-3 sm:grid-cols-4 mb-3">
+						<MetricBox
+							label="Total Inches"
+							value={`${fmtQty(sheet.total_inches)}″`}
+						/>
+						<MetricBox
+							label="Net Rolls"
+							value={fmtQty(sheet.rolls_required, 3)}
+						/>
+						<MetricBox
+							label="Safety Extra"
+							value={`${fmtQty(sheet.extra_percent)}%`}
+						/>
+						<MetricBox
+							label="Rolls w/ Extra"
+							value={fmtQty(sheet.rolls_with_extra, 3)}
+							highlight
+						/>
+					</div>
+
+					<TableContainer
+						component={Paper}
+						variant="outlined"
+						sx={{ borderRadius: 2 }}
+					>
+						<Table size="small">
+							<TableHead>
+								<TableRow>
+									<TableCell sx={{ fontWeight: 700 }}>Raw Material (BOM)</TableCell>
+									<TableCell
+										align="right"
+										sx={{ fontWeight: 700 }}
+									>
+										Per Unit
+									</TableCell>
+									<TableCell
+										align="right"
+										sx={{ fontWeight: 700 }}
+									>
+										Required Qty
+									</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>UOM</TableCell>
+								</TableRow>
+							</TableHead>
+							<TableBody>
+								{sheet.lines.map((l) => (
+									<TableRow key={l.id}>
+										<TableCell>
+											<b>{l.product_name}</b>{' '}
+											<Typography
+												component="span"
+												variant="caption"
+												color="text.secondary"
+											>
+												({l.product_code})
+											</Typography>
+										</TableCell>
+										<TableCell align="right">{fmtQty(l.qty_per_unit, 4)}</TableCell>
+										<TableCell align="right">
+											<b>{fmtQty(l.required_qty, 3)}</b>
+										</TableCell>
+										<TableCell>{l.uom}</TableCell>
+									</TableRow>
+								))}
+							</TableBody>
+						</Table>
+					</TableContainer>
+				</Paper>
+			)}
+		</FormDialog>
+	);
+}
+
+/* ───────────────────────── 5. Create Worker Bill Wizard Dialog ───────────────────────── */
+export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+	const { data: workers = [] } = useJobWorkers();
+	const create = useCreateBill();
+
+	const [workerId, setWorkerId] = useState<number | null>(null);
+	const [billDate, setBillDate] = useState(todayStr());
+	const [gstPercent, setGstPercent] = useState('0');
+	const [tdsPercent, setTdsPercent] = useState('0');
+	const [remarks, setRemarks] = useState('');
+	const [selectedIds, setSelectedIds] = useState<number[]>([]);
+
+	const { data: unbilledReceipts = [], isLoading } = useJobWorkReceipts(
+		workerId ? { worker: workerId, unbilled: true } : { unbilled: true }
+	);
+
+	const workerReceipts = useMemo(
+		() => (workerId ? unbilledReceipts.filter((r) => r.worker_id === workerId && !r.is_billed) : []),
+		[unbilledReceipts, workerId]
+	);
+
+	useEffect(() => {
+		if (open) {
+			setWorkerId(null);
+			setBillDate(todayStr());
+			setGstPercent('0');
+			setTdsPercent('0');
+			setRemarks('');
+			setSelectedIds([]);
+		}
+	}, [open]);
+
+	useEffect(() => {
+		setSelectedIds(workerReceipts.map((r) => r.id));
+	}, [workerId, workerReceipts.length]);
+
+	const toggleId = (id: number) =>
+		setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+	const chosen = workerReceipts.filter((r) => selectedIds.includes(r.id));
+	const gross = chosen.reduce((s, r) => s + Number(r.gross_value || 0), 0);
+	const deductions = chosen.reduce((s, r) => s + Number(r.shortage_deduction || 0), 0);
+	const netTaxable = Math.max(0, gross - deductions);
+	const gstAmt = (netTaxable * Number(gstPercent || 0)) / 100;
+	const tdsAmt = (netTaxable * Number(tdsPercent || 0)) / 100;
+	const netPayable = Math.max(0, netTaxable + gstAmt - tdsAmt);
+
+	const submit = async () => {
+		if (!workerId || selectedIds.length === 0) {
+			enqueueSnackbar('Select a worker and at least one unbilled receipt', { variant: 'warning' });
+			return;
+		}
+		try {
+			await create.mutateAsync({
+				worker: workerId,
+				receipt_ids: selectedIds,
+				bill_date: billDate,
+				gst_percent: gstPercent || '0',
+				tds_percent: tdsPercent || '0',
+				remarks
+			});
+			enqueueSnackbar('Worker Bill created in Draft status', { variant: 'success' });
+			onClose();
+		} catch (e) {
+			await fail(e);
+		}
+	};
+
+	return (
+		<FormDialog
+			open={open}
+			title="Create Worker Bill (Bill Passing)"
+			submitLabel="Create Draft Bill"
+			saving={create.isPending}
+			onClose={onClose}
+			onSubmit={submit}
+			maxWidth="md"
+		>
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<Box className="sm:col-span-2">
+					<Autocomplete
+						options={workers.filter((w) => w.is_active)}
+						getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.gst_number ? ` · GST ${o.gst_number}` : ''}`}
+						value={workers.find((w) => w.id === workerId) ?? null}
+						onChange={(_, v) => setWorkerId(v?.id ?? null)}
+						renderInput={(p) => (
+							<TextField
+								{...p}
+								label="Select Job Worker *"
+							/>
+						)}
+					/>
+				</Box>
+				<TextField
+					label="Bill Date *"
+					type="date"
+					value={billDate}
+					onChange={(e) => setBillDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+			</div>
+
+			{workerId && (
+				<TableContainer
+					component={Paper}
+					variant="outlined"
+					sx={{ borderRadius: 2, maxHeight: 260 }}
+				>
+					<Table
+						size="small"
+						stickyHeader
+					>
+						<TableHead>
+							<TableRow>
+								<TableCell padding="checkbox">
+									<Checkbox
+										size="small"
+										checked={
+											workerReceipts.length > 0 && selectedIds.length === workerReceipts.length
+										}
+										indeterminate={
+											selectedIds.length > 0 && selectedIds.length < workerReceipts.length
+										}
+										onChange={(e) =>
+											setSelectedIds(e.target.checked ? workerReceipts.map((r) => r.id) : [])
+										}
+									/>
+								</TableCell>
+								<TableCell sx={{ fontWeight: 700 }}>Receipt #</TableCell>
+								<TableCell sx={{ fontWeight: 700 }}>Order / Stage</TableCell>
+								<TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
+								<TableCell
+									align="right"
+									sx={{ fontWeight: 700 }}
+								>
+									Good Qty
+								</TableCell>
+								<TableCell
+									align="right"
+									sx={{ fontWeight: 700 }}
+								>
+									Rate
+								</TableCell>
+								<TableCell
+									align="right"
+									sx={{ fontWeight: 700 }}
+								>
+									Gross
+								</TableCell>
+								<TableCell
+									align="right"
+									sx={{ fontWeight: 700 }}
+								>
+									Shortage Ded.
+								</TableCell>
+							</TableRow>
+						</TableHead>
+						<TableBody>
+							{!isLoading && workerReceipts.length === 0 && (
+								<TableRow>
+									<TableCell
+										colSpan={8}
+										align="center"
+									>
+										<Typography
+											variant="body2"
+											color="text.secondary"
+											sx={{ py: 2 }}
+										>
+											No unbilled receipts found for this worker.
+										</Typography>
+									</TableCell>
+								</TableRow>
+							)}
+							{workerReceipts.map((r) => (
+								<TableRow
+									key={r.id}
+									hover
+									onClick={() => toggleId(r.id)}
+									sx={{ cursor: 'pointer' }}
+								>
+									<TableCell padding="checkbox">
+										<Checkbox
+											size="small"
+											checked={selectedIds.includes(r.id)}
+										/>
+									</TableCell>
+									<TableCell>
+										<b>{r.receipt_number}</b>
+									</TableCell>
+									<TableCell>
+										{r.order_number} · {r.stage_name}
+									</TableCell>
+									<TableCell>{fmtDate(r.receipt_date)}</TableCell>
+									<TableCell align="right">
+										{fmtQty(r.good_qty)} {r.uom_code}
+									</TableCell>
+									<TableCell align="right">{fmtCurrency(r.rate)}</TableCell>
+									<TableCell align="right">{fmtCurrency(r.gross_value)}</TableCell>
+									<TableCell
+										align="right"
+										sx={{ color: Number(r.shortage_deduction) > 0 ? 'error.main' : 'inherit' }}
+									>
+										{fmtCurrency(r.shortage_deduction)}
+									</TableCell>
+								</TableRow>
+							))}
+						</TableBody>
+					</Table>
+				</TableContainer>
+			)}
+
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<TextField
+					label="GST %"
+					type="number"
+					value={gstPercent}
+					onChange={(e) => setGstPercent(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, max: 100, step: '0.5' } }}
+				/>
+				<TextField
+					label="TDS %"
+					type="number"
+					value={tdsPercent}
+					onChange={(e) => setTdsPercent(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, max: 100, step: '0.5' } }}
+				/>
+				<TextField
+					label="Remarks"
+					value={remarks}
+					onChange={(e) => setRemarks(e.target.value)}
+				/>
+			</div>
+
+			<Paper
+				variant="outlined"
+				sx={{ p: 2, borderRadius: 2, bgcolor: 'action.hover' }}
+			>
+				<div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+					<MetricBox
+						label="Gross Amount"
+						value={fmtCurrency(gross)}
+					/>
+					<MetricBox
+						label="Deductions"
+						value={`- ${fmtCurrency(deductions)}`}
+					/>
+					<MetricBox
+						label={`GST (${gstPercent || 0}%)`}
+						value={`+ ${fmtCurrency(gstAmt)}`}
+					/>
+					<MetricBox
+						label={`TDS (${tdsPercent || 0}%)`}
+						value={`- ${fmtCurrency(tdsAmt)}`}
+					/>
+					<MetricBox
+						label="Net Payable"
+						value={fmtCurrency(netPayable)}
+						highlight
+					/>
+				</div>
+			</Paper>
+		</FormDialog>
+	);
+}
+
+/* ───────────────────────── 6. Pay Bill Dialog ───────────────────────── */
+export function PayBillDialog({
+	open,
+	bill,
+	onClose
+}: {
+	open: boolean;
+	bill: JobWorkBill | null;
+	onClose: () => void;
+}) {
+	const pay = usePayBill();
+	const [mode, setMode] = useState('NEFT');
+	const [reference, setReference] = useState('');
+
+	useEffect(() => {
+		if (open) {
+			setMode('NEFT');
+			setReference('');
+		}
+	}, [open]);
+
+	if (!bill) return null;
+
+	const submit = async () => {
+		try {
+			await pay.mutateAsync({ id: bill.id, payment_mode: mode, payment_reference: reference });
+			enqueueSnackbar(`${bill.bill_number} marked as Paid`, { variant: 'success' });
+			onClose();
+		} catch (e) {
+			await fail(e);
+		}
+	};
+
+	return (
+		<FormDialog
+			open={open}
+			title={`Record Payment — ${bill.bill_number}`}
+			submitLabel="Confirm Payment"
+			saving={pay.isPending}
+			onClose={onClose}
+			onSubmit={submit}
+			maxWidth="xs"
+		>
+			<Alert severity="info">
+				Worker: <b>{bill.worker_name}</b> · Net Payable: <b>{fmtCurrency(bill.payable_amount)}</b>
+				{bill.worker_bank_account && (
+					<>
+						<br />
+						Bank: {bill.worker_bank_name || '—'} · A/C {bill.worker_bank_account} · IFSC{' '}
+						{bill.worker_bank_ifsc || '—'}
+					</>
+				)}
+			</Alert>
+			<TextField
+				select
+				label="Payment Mode"
+				value={mode}
+				onChange={(e) => setMode(e.target.value)}
+			>
+				{['NEFT', 'RTGS', 'IMPS', 'UPI', 'Bank Transfer', 'Cheque', 'Cash'].map((m) => (
+					<MenuItem
+						key={m}
+						value={m}
+					>
+						{m}
+					</MenuItem>
+				))}
+			</TextField>
+			<TextField
+				label="UTR / Cheque / Reference No."
+				value={reference}
+				onChange={(e) => setReference(e.target.value)}
+			/>
+		</FormDialog>
+	);
+}
+
+/* ───────────────────────── 7. Generic Reason Dialog ───────────────────────── */
+export function ReasonActionDialog({
+	open,
+	title,
+	description,
+	submitLabel,
+	saving,
+	onClose,
+	onConfirm
+}: {
+	open: boolean;
+	title: string;
+	description: string;
+	submitLabel: string;
+	saving?: boolean;
+	onClose: () => void;
+	onConfirm: (reason: string) => Promise<void>;
+}) {
+	const [reason, setReason] = useState('');
+
+	useEffect(() => {
+		if (open) setReason('');
+	}, [open]);
+
+	return (
+		<FormDialog
+			open={open}
+			title={title}
+			submitLabel={submitLabel}
+			saving={saving}
+			onClose={onClose}
+			onSubmit={() => onConfirm(reason)}
+			maxWidth="xs"
+		>
+			<Typography
+				variant="body2"
+				color="text.secondary"
+			>
+				{description}
+			</Typography>
+			<TextField
+				label="Reason"
+				value={reason}
+				onChange={(e) => setReason(e.target.value)}
+				multiline
+				minRows={2}
+			/>
+		</FormDialog>
+	);
+}
+
+const MetricBox = ({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) => (
+	<Box>
+		<Typography
+			variant="caption"
+			color="text.secondary"
+		>
+			{label}
+		</Typography>
+		<Typography
+			sx={{
+				fontWeight: highlight ? 800 : 700,
+				fontSize: highlight ? 16 : 14,
+				color: highlight ? 'primary.main' : 'text.primary'
+			}}
+		>
+			{value}
+		</Typography>
+	</Box>
+);

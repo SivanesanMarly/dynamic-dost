@@ -1,8 +1,25 @@
-import { Box, Button, Paper, Stack, Typography } from '@mui/material';
+import {
+	Box,
+	Button,
+	Chip,
+	Divider,
+	LinearProgress,
+	Paper,
+	Stack,
+	Table,
+	TableBody,
+	TableCell,
+	TableContainer,
+	TableHead,
+	TableRow,
+	Tooltip,
+	Typography
+} from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
-import { StageStatusChip } from './StatusChips';
-import { fmtDate, fmtDateTime, fmtQty } from './format';
-import { JobWorkStage } from '../../api/types';
+import Link from '@fuse/core/Link';
+import { AssignmentStatusChip, StageStatusChip } from './StatusChips';
+import { fmtCurrency, fmtDate, fmtDateTime, fmtQty, isDateOverdue } from './format';
+import { JobWorkAssignment, JobWorkStage } from '../../api/types';
 
 type Props = {
 	stage: JobWorkStage;
@@ -14,6 +31,11 @@ type Props = {
 	onUnskip: () => void;
 	onEdit: () => void;
 	onReopen: () => void;
+	onAssignWorker: () => void;
+	onOpenJobSheet: () => void;
+	onIssueMaterial: (assignment: JobWorkAssignment) => void;
+	onReceiveMaterial: (assignment: JobWorkAssignment) => void;
+	onCancelAssignment: (assignment: JobWorkAssignment) => void;
 };
 
 const BORDER: Record<string, string> = {
@@ -24,10 +46,32 @@ const BORDER: Record<string, string> = {
 	skipped: 'divider'
 };
 
-function StageCard({ stage, orderClosed, canEdit, canConfirm, onConfirm, onSkip, onUnskip, onEdit, onReopen }: Props) {
+function StageCard({
+	stage,
+	orderClosed,
+	canEdit,
+	canConfirm,
+	onConfirm,
+	onSkip,
+	onUnskip,
+	onEdit,
+	onReopen,
+	onAssignWorker,
+	onOpenJobSheet,
+	onIssueMaterial,
+	onReceiveMaterial,
+	onCancelAssignment
+}: Props) {
 	const s = stage.status;
 	const active = s === 'ready' || s === 'in_progress';
 	const open = !orderClosed;
+	const assignments = stage.assignments ?? [];
+	const activeAssignments = assignments.filter((a) => a.status !== 'cancelled');
+	const planned = Number(stage.planned_qty ?? 0);
+	const assignedTotal = Number(stage.assigned_total ?? 0);
+	const receivedTotal = Number(stage.received_total ?? 0);
+	const progressPct = planned > 0 ? Math.min(100, Math.round((receivedTotal / planned) * 100)) : 0;
+	const hasPendingAssignments = activeAssignments.some((a) => a.status !== 'received');
 
 	return (
 		<Paper
@@ -37,53 +81,111 @@ function StageCard({ stage, orderClosed, canEdit, canConfirm, onConfirm, onSkip,
 				borderRadius: 3,
 				borderColor: BORDER[s],
 				borderWidth: active ? 2 : 1,
-				opacity: s === 'skipped' || s === 'locked' ? 0.85 : 1
+				opacity: s === 'skipped' || s === 'locked' ? 0.88 : 1
 			}}
 		>
 			<Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-start', flexWrap: 'wrap' }}>
 				<Box
 					sx={{
-						width: 36,
-						height: 36,
+						width: 38,
+						height: 38,
 						borderRadius: '50%',
 						display: 'flex',
 						alignItems: 'center',
 						justifyContent: 'center',
 						fontWeight: 700,
-						bgcolor: s === 'completed' ? 'success.main' : 'action.selected',
-						color: s === 'completed' ? '#fff' : 'text.primary'
+						bgcolor:
+							s === 'completed'
+								? 'success.main'
+								: s === 'in_progress'
+									? 'info.main'
+									: s === 'ready'
+										? 'warning.main'
+										: 'action.selected',
+						color: s === 'completed' || active ? '#fff' : 'text.primary'
 					}}
 				>
 					{s === 'completed' ? <FuseSvgIcon size={18}>lucide:check</FuseSvgIcon> : stage.sequence}
 				</Box>
 
-				<Box sx={{ flex: 1, minWidth: 220 }}>
+				<Box sx={{ flex: 1, minWidth: 240 }}>
 					<Stack
 						direction="row"
 						spacing={1}
 						alignItems="center"
+						flexWrap="wrap"
+						useFlexGap
 						sx={{ mb: 0.5 }}
 					>
 						<Typography sx={{ fontWeight: 700, fontSize: 16 }}>{stage.category_name}</Typography>
 						<StageStatusChip status={s} />
+						{stage.job_sheet && (
+							<Chip
+								size="small"
+								color="secondary"
+								variant="outlined"
+								icon={<FuseSvgIcon size={13}>lucide:scissors</FuseSvgIcon>}
+								label={`Job Sheet: ${fmtQty(stage.job_sheet.rolls_with_extra, 2)} rolls`}
+								component={Link}
+								to={`/apps/jobwork/print/sheet/${stage.id}`}
+								clickable
+							/>
+						)}
 					</Stack>
 
 					<Typography
 						variant="body2"
 						color="text.secondary"
 					>
-						Quantity:{' '}
+						Planned:{' '}
 						<b>
 							{stage.planned_qty === null
 								? 'not set'
 								: `${fmtQty(stage.planned_qty)} ${stage.uom_code ?? ''}`}
 						</b>
+						{assignedTotal > 0 && (
+							<>
+								{' '}
+								· Assigned: <b>{fmtQty(assignedTotal)}</b> · Received: <b>{fmtQty(receivedTotal)}</b>
+							</>
+						)}
 						{stage.due_date && <> · Due: {fmtDate(stage.due_date)}</>}
 					</Typography>
+
+					{activeAssignments.length > 0 && planned > 0 && (
+						<Box sx={{ mt: 1, maxWidth: 360 }}>
+							<Stack
+								direction="row"
+								justifyContent="space-between"
+								sx={{ mb: 0.25 }}
+							>
+								<Typography
+									variant="caption"
+									color="text.secondary"
+								>
+									Stage output progress
+								</Typography>
+								<Typography
+									variant="caption"
+									sx={{ fontWeight: 700 }}
+								>
+									{progressPct}%
+								</Typography>
+							</Stack>
+							<LinearProgress
+								variant="determinate"
+								value={progressPct}
+								color={progressPct >= 100 ? 'success' : 'info'}
+								sx={{ height: 6, borderRadius: 3 }}
+							/>
+						</Box>
+					)}
+
 					{stage.notes && (
 						<Typography
 							variant="body2"
 							color="text.secondary"
+							sx={{ mt: 0.5 }}
 						>
 							Note: {stage.notes}
 						</Typography>
@@ -100,6 +202,7 @@ function StageCard({ stage, orderClosed, canEdit, canConfirm, onConfirm, onSkip,
 						<Typography
 							variant="body2"
 							color="success.main"
+							sx={{ mt: 0.5 }}
 						>
 							Confirmed by {stage.completed_by_name ?? '—'} on {fmtDateTime(stage.completed_at)}
 							{stage.completed_qty !== null && <> · Finished qty: {fmtQty(stage.completed_qty)}</>}
@@ -110,6 +213,7 @@ function StageCard({ stage, orderClosed, canEdit, canConfirm, onConfirm, onSkip,
 						<Typography
 							variant="body2"
 							color="text.secondary"
+							sx={{ mt: 0.5 }}
 						>
 							Skipped ({stage.skip_reason_type_display || '—'}) by {stage.skipped_by_name ?? '—'} on{' '}
 							{fmtDateTime(stage.skipped_at)}
@@ -125,16 +229,51 @@ function StageCard({ stage, orderClosed, canEdit, canConfirm, onConfirm, onSkip,
 						flexWrap="wrap"
 						useFlexGap
 					>
+						{active && canEdit && (
+							<>
+								<Button
+									size="small"
+									variant="contained"
+									color="primary"
+									onClick={onAssignWorker}
+									startIcon={<FuseSvgIcon size={14}>lucide:user-plus</FuseSvgIcon>}
+									sx={{ textTransform: 'none' }}
+								>
+									Assign worker
+								</Button>
+								<Button
+									size="small"
+									variant="outlined"
+									color="secondary"
+									onClick={onOpenJobSheet}
+									startIcon={<FuseSvgIcon size={14}>lucide:scissors</FuseSvgIcon>}
+									sx={{ textTransform: 'none' }}
+								>
+									{stage.job_sheet ? 'Job sheet' : 'Generate sheet'}
+								</Button>
+							</>
+						)}
 						{active && canConfirm && (
-							<Button
-								size="small"
-								variant="contained"
-								color="success"
-								onClick={onConfirm}
-								sx={{ textTransform: 'none' }}
+							<Tooltip
+								title={
+									hasPendingAssignments
+										? 'Receive all active worker assignments before confirming this stage'
+										: ''
+								}
 							>
-								Confirm finished
-							</Button>
+								<span>
+									<Button
+										size="small"
+										variant="contained"
+										color="success"
+										disabled={hasPendingAssignments}
+										onClick={onConfirm}
+										sx={{ textTransform: 'none' }}
+									>
+										Confirm finished
+									</Button>
+								</span>
+							</Tooltip>
 						)}
 						{(s === 'locked' || active) && canEdit && (
 							<>
@@ -146,15 +285,17 @@ function StageCard({ stage, orderClosed, canEdit, canConfirm, onConfirm, onSkip,
 								>
 									Edit qty / unit
 								</Button>
-								<Button
-									size="small"
-									variant="outlined"
-									color="inherit"
-									onClick={onSkip}
-									sx={{ textTransform: 'none' }}
-								>
-									Skip
-								</Button>
+								{activeAssignments.length === 0 && (
+									<Button
+										size="small"
+										variant="outlined"
+										color="inherit"
+										onClick={onSkip}
+										sx={{ textTransform: 'none' }}
+									>
+										Skip
+									</Button>
+								)}
 							</>
 						)}
 						{s === 'skipped' && canEdit && (
@@ -181,6 +322,149 @@ function StageCard({ stage, orderClosed, canEdit, canConfirm, onConfirm, onSkip,
 					</Stack>
 				)}
 			</Box>
+
+			{/* Inline Operational Assignments Table for this Stage */}
+			{assignments.length > 0 && (
+				<>
+					<Divider sx={{ my: 1.5 }} />
+					<Typography
+						variant="caption"
+						color="text.secondary"
+						sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5 }}
+					>
+						Worker Assignments ({activeAssignments.length} active / {assignments.length} total)
+					</Typography>
+					<TableContainer sx={{ mt: 1 }}>
+						<Table size="small">
+							<TableHead>
+								<TableRow>
+									<TableCell sx={{ fontWeight: 700 }}>Worker</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>Work Type</TableCell>
+									<TableCell
+										align="right"
+										sx={{ fontWeight: 700 }}
+									>
+										Assigned / Recv
+									</TableCell>
+									<TableCell
+										align="right"
+										sx={{ fontWeight: 700 }}
+									>
+										Rate
+									</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>Due</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>DCs</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
+									{open && canEdit && (
+										<TableCell
+											align="right"
+											sx={{ fontWeight: 700 }}
+										>
+											Actions
+										</TableCell>
+									)}
+								</TableRow>
+							</TableHead>
+							<TableBody>
+								{assignments.map((a) => {
+									const overdue =
+										(a.status === 'open' || a.status === 'partial') && isDateOverdue(a.due_date);
+									const canAct = a.status === 'open' || a.status === 'partial';
+									return (
+										<TableRow
+											key={a.id}
+											hover
+											sx={{ opacity: a.status === 'cancelled' ? 0.55 : 1 }}
+										>
+											<TableCell>
+												<Typography sx={{ fontWeight: 600, fontSize: 13 }}>
+													{a.worker_name}
+												</Typography>
+												<Typography
+													variant="caption"
+													color="text.secondary"
+												>
+													{a.worker_code}
+												</Typography>
+											</TableCell>
+											<TableCell>{a.job_type_name}</TableCell>
+											<TableCell align="right">
+												<b>{fmtQty(a.received_qty)}</b> / {fmtQty(a.assigned_qty)}{' '}
+												{a.uom_code}
+											</TableCell>
+											<TableCell align="right">{fmtCurrency(a.rate)}</TableCell>
+											<TableCell>
+												<Typography
+													variant="body2"
+													color={overdue ? 'error.main' : 'text.primary'}
+													sx={{ fontWeight: overdue ? 700 : 400 }}
+												>
+													{fmtDate(a.due_date)}
+													{overdue ? ' (Overdue)' : ''}
+												</Typography>
+											</TableCell>
+											<TableCell>
+												<Typography
+													variant="caption"
+													color="text.secondary"
+												>
+													{a.issues_count} Out · {a.receipts_count} In
+												</Typography>
+											</TableCell>
+											<TableCell>
+												<AssignmentStatusChip status={a.status} />
+											</TableCell>
+											{open && canEdit && (
+												<TableCell align="right">
+													<Stack
+														direction="row"
+														spacing={0.5}
+														justifyContent="flex-end"
+													>
+														{canAct && (
+															<>
+																<Button
+																	size="small"
+																	variant="outlined"
+																	onClick={() => onIssueMaterial(a)}
+																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
+																>
+																	Issue DC
+																</Button>
+																<Button
+																	size="small"
+																	variant="contained"
+																	color="info"
+																	onClick={() => onReceiveMaterial(a)}
+																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
+																>
+																	Receive
+																</Button>
+															</>
+														)}
+														{a.status === 'open' &&
+															a.issues_count === 0 &&
+															a.receipts_count === 0 && (
+																<Button
+																	size="small"
+																	color="error"
+																	onClick={() => onCancelAssignment(a)}
+																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
+																>
+																	Cancel
+																</Button>
+															)}
+													</Stack>
+												</TableCell>
+											)}
+										</TableRow>
+									);
+								})}
+							</TableBody>
+						</Table>
+					</TableContainer>
+				</>
+			)}
 		</Paper>
 	);
 }
