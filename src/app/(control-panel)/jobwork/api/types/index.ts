@@ -595,13 +595,13 @@ export interface JobWorkDashboard {
 		good_qty: number;
 	}[];
 	member_workload?: {
-		member_id: number;
+		user_id: number;
 		username: string;
 		name: string;
 		total_orders: number;
-		pending: number;
-		in_progress: number;
-		completed: number;
+		in_progress_orders: number;
+		completed_orders: number;
+		overdue_orders: number;
 	}[];
 	worker_scorecard: {
 		worker_id: number;
