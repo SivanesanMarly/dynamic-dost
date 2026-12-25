@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
 	Alert,
 	Box,
@@ -31,6 +31,7 @@ import { GradientButton, KpiTile } from '@/components/admin/AdminUI';
 import PageShell from '../ui/PageShell';
 import { jobworkAccent } from '../ui/accent';
 import { AssignmentStatusChip, BillStatusChip, YieldChip } from '../ui/StatusChips';
+import { DateRangeFilterBar, DateRangeValue } from '../ui/DateRangeFilterBar';
 import { downloadSafeCsv, fmtCurrency, fmtDate, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import {
@@ -56,14 +57,41 @@ import {
 import { getErrorMessage } from '../../api/services/jobworkApi';
 import type { JobWorkAssignment, JobWorkBill, JobWorkShortage } from '../../api/types';
 
+const TAB_KEYS = ['assignments', 'issues', 'receipts', 'sheets', 'shortages', 'bills', 'scorecard'] as const;
+const TAB_DATE_LABELS = [
+	'Assigned Date Filter',
+	'Issue Date Filter',
+	'Receipt Date Filter',
+	'Sheet Date Filter',
+	'Shortage Date Filter',
+	'Bill Date Filter',
+	'Scorecard Date Filter'
+] as const;
+
+function tabIndexFromKey(key: string | null): number {
+	if (!key) return 0;
+	const idx = TAB_KEYS.indexOf(key.toLowerCase() as (typeof TAB_KEYS)[number]);
+	return idx >= 0 ? idx : 0;
+}
+
 export default function JobWorkOperationsView() {
 	const [searchParams, setSearchParams] = useSearchParams();
 	const orderFilter = searchParams.get('order') || '';
+	const tabParam = searchParams.get('tab');
 	const perms = useJobWorkPerms();
 
-	const [tab, setTab] = useState(0);
+	const [tab, setTab] = useState(() => tabIndexFromKey(tabParam));
+	const [dateRange, setDateRange] = useState<DateRangeValue>({ date_from: '', date_to: '' });
 	const [search, setSearch] = useState('');
 	const [statusFilter, setStatusFilter] = useState('');
+
+	useEffect(() => {
+		if (tabParam) {
+			const next = tabIndexFromKey(tabParam);
+			setTab(next);
+			setStatusFilter('');
+		}
+	}, [tabParam]);
 
 	const [issueTarget, setIssueTarget] = useState<JobWorkAssignment | null>(null);
 	const [receiveTarget, setReceiveTarget] = useState<JobWorkAssignment | null>(null);
@@ -73,14 +101,28 @@ export default function JobWorkOperationsView() {
 	const [payBillTarget, setPayBillTarget] = useState<JobWorkBill | null>(null);
 	const [cancelBillTarget, setCancelBillTarget] = useState<JobWorkBill | null>(null);
 
-	const qParams = orderFilter ? { order: orderFilter } : undefined;
-	const dashboard = useJobWorkDashboard();
+	const dateParams = useMemo(
+		() => ({
+			date_from: dateRange.date_from || undefined,
+			date_to: dateRange.date_to || undefined
+		}),
+		[dateRange]
+	);
+	const qParams = useMemo(
+		() => ({
+			...(orderFilter ? { order: orderFilter } : {}),
+			...dateParams
+		}),
+		[orderFilter, dateParams]
+	);
+
+	const dashboard = useJobWorkDashboard(dateParams);
 	const assignments = useJobWorkAssignments(qParams);
 	const issues = useJobWorkIssues(qParams);
 	const receipts = useJobWorkReceipts(qParams);
 	const sheets = useJobWorkSheets(qParams);
 	const shortages = useJobWorkShortages(qParams);
-	const bills = useJobWorkBills();
+	const bills = useJobWorkBills(dateParams);
 
 	const cancelAssign = useCancelAssignment();
 	const waiveShortage = useWaiveShortage();
@@ -168,12 +210,13 @@ export default function JobWorkOperationsView() {
 		if (tab === 0) {
 			downloadSafeCsv(
 				'jobwork-assignments.csv',
-				['Order', 'Stage', 'Worker', 'Work Type', 'Assigned', 'Received', 'Pending', 'Rate', 'Due', 'Status'],
+				['Order', 'Stage', 'Worker', 'Work Type', 'Assigned Date', 'Assigned', 'Received', 'Pending', 'Rate', 'Due', 'Status'],
 				filteredAssignments.map((a) => [
 					a.order_number,
 					a.stage_name,
 					a.worker_name,
 					a.job_type_name,
+					a.assigned_date,
 					a.assigned_qty,
 					a.received_qty,
 					a.pending_qty,
@@ -216,11 +259,28 @@ export default function JobWorkOperationsView() {
 					x.bill_number
 				])
 			);
+		} else if (tab === 3) {
+			downloadSafeCsv(
+				'jobwork-cutting-sheets.csv',
+				['Sheet Date', 'Order', 'Stage', 'Product', 'BOM', 'Cut In', 'Margin In', 'Total In', 'Rolls w/ Extra'],
+				filteredSheets.map((x) => [
+					x.sheet_date,
+					x.order_number,
+					x.stage_name,
+					x.product_name,
+					x.bom_code,
+					x.cut_length_inches,
+					x.margin_inches,
+					x.total_inches,
+					x.rolls_with_extra
+				])
+			);
 		} else if (tab === 4) {
 			downloadSafeCsv(
 				'jobwork-shortages.csv',
-				['Order', 'Worker', 'Receipt #', 'Material', 'Issued', 'Used', 'Shortage', 'Deduction', 'Waived'],
+				['Shortage Date', 'Order', 'Worker', 'Receipt #', 'Material', 'Issued', 'Used', 'Shortage', 'Deduction', 'Waived'],
 				filteredShortages.map((x) => [
+					x.shortage_date,
 					x.order_number,
 					x.worker_name,
 					x.receipt_number,
@@ -273,6 +333,14 @@ export default function JobWorkOperationsView() {
 	const dash = dashboard.data;
 	const activeQuery = [assignments, issues, receipts, sheets, shortages, bills, dashboard][tab];
 
+	const handleTabChange = (nextTab: number) => {
+		setTab(nextTab);
+		setStatusFilter('');
+		const nextParams: Record<string, string> = { tab: TAB_KEYS[nextTab] };
+		if (orderFilter) nextParams.order = orderFilter;
+		setSearchParams(nextParams, { replace: true });
+	};
+
 	return (
 		<PageShell
 			title="Job Work Operations & Bill Passing"
@@ -285,6 +353,15 @@ export default function JobWorkOperationsView() {
 					flexWrap="wrap"
 					useFlexGap
 				>
+					<Button
+						variant="outlined"
+						component={Link}
+						to="/apps/jobwork/overview"
+						startIcon={<FuseSvgIcon size={15}>lucide:bar-chart-3</FuseSvgIcon>}
+						sx={{ textTransform: 'none' }}
+					>
+						Overview & Charts
+					</Button>
 					<Button
 						variant="outlined"
 						color="inherit"
@@ -322,7 +399,7 @@ export default function JobWorkOperationsView() {
 						<Button
 							size="small"
 							color="inherit"
-							onClick={() => setSearchParams({})}
+							onClick={() => setSearchParams({ tab: TAB_KEYS[tab] })}
 						>
 							Show all orders
 						</Button>
@@ -331,6 +408,12 @@ export default function JobWorkOperationsView() {
 					Filtered to Job Work Order #{orderFilter}.
 				</Alert>
 			)}
+
+			<DateRangeFilterBar
+				label={TAB_DATE_LABELS[tab]}
+				value={dateRange}
+				onChange={setDateRange}
+			/>
 
 			{dash && (
 				<div className="grid grid-cols-2 gap-3 md:grid-cols-6">
@@ -394,10 +477,7 @@ export default function JobWorkOperationsView() {
 			>
 				<Tabs
 					value={tab}
-					onChange={(_, n) => {
-						setTab(n);
-						setStatusFilter('');
-					}}
+					onChange={(_, n) => handleTabChange(n)}
 					variant="scrollable"
 					scrollButtons="auto"
 					sx={{ borderBottom: 1, borderColor: 'divider', px: 1 }}
@@ -530,6 +610,7 @@ export default function JobWorkOperationsView() {
 									<TableHead>
 										<TableRow>
 											<TableCell sx={{ fontWeight: 700 }}>Order / Stage</TableCell>
+											<TableCell sx={{ fontWeight: 700 }}>Assigned Date</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Worker</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Work Type</TableCell>
 											<TableCell sx={{ fontWeight: 700, minWidth: 170 }}>Progress</TableCell>
@@ -584,6 +665,9 @@ export default function JobWorkOperationsView() {
 															{a.stage_name} · {a.product_name}
 														</Typography>
 													</TableCell>
+													<TableCell sx={{ whiteSpace: 'nowrap' }}>
+														{fmtDate(a.assigned_date)}
+													</TableCell>
 													<TableCell>
 														<Typography sx={{ fontWeight: 600, fontSize: 13 }}>
 															{a.worker_name}
@@ -613,7 +697,7 @@ export default function JobWorkOperationsView() {
 														<Typography
 															variant="body2"
 															color={overdue ? 'error.main' : 'text.primary'}
-															sx={{ fontWeight: overdue ? 700 : 400 }}
+															sx={{ fontWeight: overdue ? 700 : 400, whiteSpace: 'nowrap' }}
 														>
 															{fmtDate(a.due_date)}
 															{overdue ? ' !' : ''}
@@ -670,8 +754,8 @@ export default function JobWorkOperationsView() {
 										})}
 										{filteredAssignments.length === 0 && (
 											<EmptyRow
-												colSpan={8}
-												message="No assignments yet. Open any Job Work Order and click 'Assign worker' on an active stage."
+												colSpan={9}
+												message="No assignments found for the selected filters."
 											/>
 										)}
 									</TableBody>
@@ -709,7 +793,7 @@ export default function JobWorkOperationsView() {
 												<TableCell>
 													<b>{x.issue_number}</b>
 												</TableCell>
-												<TableCell>{fmtDate(x.issue_date)}</TableCell>
+												<TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(x.issue_date)}</TableCell>
 												<TableCell>
 													<Typography
 														component={Link}
@@ -780,7 +864,7 @@ export default function JobWorkOperationsView() {
 										{filteredIssues.length === 0 && (
 											<EmptyRow
 												colSpan={8}
-												message="No Outward Material Issue DCs posted yet."
+												message="No Outward Material Issue DCs found for the selected filters."
 											/>
 										)}
 									</TableBody>
@@ -824,7 +908,7 @@ export default function JobWorkOperationsView() {
 												<TableCell>
 													<b>{x.receipt_number}</b>
 												</TableCell>
-												<TableCell>{fmtDate(x.receipt_date)}</TableCell>
+												<TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(x.receipt_date)}</TableCell>
 												<TableCell>
 													<Typography
 														component={Link}
@@ -873,7 +957,7 @@ export default function JobWorkOperationsView() {
 										{filteredReceipts.length === 0 && (
 											<EmptyRow
 												colSpan={9}
-												message="No Inward Receipt DCs recorded yet."
+												message="No Inward Receipt DCs found for the selected filters."
 											/>
 										)}
 									</TableBody>
@@ -888,6 +972,7 @@ export default function JobWorkOperationsView() {
 									<TableHead>
 										<TableRow>
 											<TableCell sx={{ fontWeight: 700 }}>Order / Stage</TableCell>
+											<TableCell sx={{ fontWeight: 700 }}>Sheet Date</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Item & BOM</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Cut + Margin</TableCell>
 											<TableCell
@@ -938,6 +1023,9 @@ export default function JobWorkOperationsView() {
 														{s.stage_name} · {s.customer_name}
 													</Typography>
 												</TableCell>
+												<TableCell sx={{ whiteSpace: 'nowrap' }}>
+													{fmtDate(s.sheet_date)}
+												</TableCell>
 												<TableCell>
 													<b>{s.product_name}</b>
 													<Typography
@@ -979,8 +1067,8 @@ export default function JobWorkOperationsView() {
 										))}
 										{filteredSheets.length === 0 && (
 											<EmptyRow
-												colSpan={7}
-												message="No Cutting Job Sheets generated yet. Open any active stage on a Job Work Order to generate one."
+												colSpan={8}
+												message="No Cutting Job Sheets found for the selected filters."
 											/>
 										)}
 									</TableBody>
@@ -995,6 +1083,7 @@ export default function JobWorkOperationsView() {
 									<TableHead>
 										<TableRow>
 											<TableCell sx={{ fontWeight: 700 }}>Order / Worker</TableCell>
+											<TableCell sx={{ fontWeight: 700 }}>Shortage Date</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Receipt #</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Material</TableCell>
 											<TableCell
@@ -1047,6 +1136,9 @@ export default function JobWorkOperationsView() {
 														{s.worker_name} · {s.stage_name}
 													</Typography>
 												</TableCell>
+												<TableCell sx={{ whiteSpace: 'nowrap' }}>
+													{fmtDate(s.shortage_date)}
+												</TableCell>
 												<TableCell>{s.receipt_number || '—'}</TableCell>
 												<TableCell>
 													<b>{s.material_name}</b>
@@ -1098,8 +1190,8 @@ export default function JobWorkOperationsView() {
 										))}
 										{filteredShortages.length === 0 && (
 											<EmptyRow
-												colSpan={8}
-												message="No material shortages recorded."
+												colSpan={9}
+												message="No material shortages found for the selected filters."
 											/>
 										)}
 									</TableBody>

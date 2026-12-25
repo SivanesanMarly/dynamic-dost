@@ -1,9 +1,10 @@
 // src/app/(control-panel)/jobwork/api/hooks/useJobWorkOrders.ts
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { jobworkOrdersApi as api } from '../services/jobworkOrdersApi';
+import { jobworkOrdersApi as api, JobWorkOrderListParams } from '../services/jobworkOrdersApi';
 import {
 	CreateJobWorkOrderInput,
+	JobWorkCompanyMember,
 	JobWorkOrder,
 	JobWorkReservation,
 	SalesOrderOption,
@@ -13,10 +14,21 @@ import {
 
 const KEY = ['jobwork', 'orders'];
 
-export const useJobWorkOrders = () => useQuery<JobWorkOrder[]>({ queryKey: KEY, queryFn: api.list });
+export const useJobWorkOrders = (params?: JobWorkOrderListParams) =>
+	useQuery<JobWorkOrder[]>({
+		queryKey: params ? [...KEY, params] : KEY,
+		queryFn: () => api.list(params)
+	});
 
 export const useJobWorkOrder = (id: number) =>
 	useQuery<JobWorkOrder>({ queryKey: [...KEY, id], queryFn: () => api.get(id), enabled: !!id });
+
+export const useJobWorkCompanyMembers = (enabled = true) =>
+	useQuery<JobWorkCompanyMember[]>({
+		queryKey: ['jobwork', 'members'],
+		queryFn: api.companyMembers,
+		enabled
+	});
 
 export const useStockCheck = (salesOrderId: number | null, warehouseIds: number[]) =>
 	useQuery<StockCheckResult>({
@@ -50,6 +62,14 @@ export const useUpdateJobWorkOrder = () => {
 	const invalidate = useInvalidate();
 	return useMutation({
 		mutationFn: ({ id, data }: { id: number; data: Partial<CreateJobWorkOrderInput> }) => api.update(id, data),
+		onSuccess: invalidate
+	});
+};
+
+export const useAllocateOrderMembers = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ id, memberIds }: { id: number; memberIds: number[] }) => api.allocateMembers(id, memberIds),
 		onSuccess: invalidate
 	});
 };

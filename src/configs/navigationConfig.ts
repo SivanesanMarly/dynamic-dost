@@ -434,24 +434,95 @@ const navigationConfig: FuseNavItemType[] = [
 		auth: ['admin', 'perm:jobwork.view'],
 		children: [
 			{
+				id: 'jobwork.overview',
+				title: 'Overview & Charts',
+				type: 'item',
+				icon: 'lucide:bar-chart-3',
+				url: '/apps/jobwork/overview',
+				end: true,
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.orders.new',
+				title: 'New Job Work Order',
+				type: 'item',
+				icon: 'lucide:plus-circle',
+				url: '/apps/jobwork/orders/new',
+				end: true,
+				auth: ['admin', 'perm:jobwork.order.create']
+			},
+			{
 				id: 'jobwork.orders',
 				title: 'Job Work Orders',
 				type: 'item',
+				icon: 'lucide:clipboard-list',
 				url: '/apps/jobwork/orders',
+				end: true,
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.assignments',
+				title: 'Worker Assignments',
+				type: 'item',
+				icon: 'lucide:hard-hat',
+				url: '/apps/jobwork/operations?tab=assignments',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.issues',
+				title: 'Outward Issue DCs',
+				type: 'item',
+				icon: 'lucide:truck',
+				url: '/apps/jobwork/operations?tab=issues',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.receipts',
+				title: 'Inward Receipt DCs',
+				type: 'item',
+				icon: 'lucide:package-check',
+				url: '/apps/jobwork/operations?tab=receipts',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.sheets',
+				title: 'Cutting Job Sheets',
+				type: 'item',
+				icon: 'lucide:scissors',
+				url: '/apps/jobwork/operations?tab=sheets',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.shortages',
+				title: 'Shortages & Waivers',
+				type: 'item',
+				icon: 'lucide:alert-triangle',
+				url: '/apps/jobwork/operations?tab=shortages',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.bills',
+				title: 'Worker Bills & Payouts',
+				type: 'item',
+				icon: 'lucide:receipt',
+				url: '/apps/jobwork/operations?tab=bills',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.delivery-dc',
+				title: 'Delivery Job Work DCs',
+				type: 'item',
+				icon: 'lucide:file-symlink',
+				url: '/apps/delivery/job-work',
 				auth: ['admin', 'perm:jobwork.view']
 			},
 			{
 				id: 'jobwork.masters',
 				title: 'Job Work Masters',
 				type: 'item',
+				icon: 'lucide:sliders-horizontal',
 				url: '/apps/jobwork/masters',
-				auth: ['admin', 'perm:jobwork.view']
-			},
-			{
-				id: 'jobwork.operations',
-				title: 'Operations & Bill Passing',
-				type: 'item',
-				url: '/apps/jobwork/operations',
+				end: true,
 				auth: ['admin', 'perm:jobwork.view']
 			}
 		]

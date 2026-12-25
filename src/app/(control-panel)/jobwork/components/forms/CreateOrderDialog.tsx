@@ -4,6 +4,7 @@ import {
 	Autocomplete,
 	Box,
 	Checkbox,
+	Chip,
 	FormControlLabel,
 	MenuItem,
 	Radio,
@@ -19,11 +20,20 @@ import {
 import { enqueueSnackbar } from 'notistack';
 import FormDialog from '../ui/FormDialog';
 import { fmtQty } from '../ui/format';
+import { getTodayIso } from '../ui/DateRangeFilterBar';
 import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
-import { useCreateJobWorkOrder } from '../../api/hooks/useJobWorkOrders';
+import { useCreateJobWorkOrder, useJobWorkCompanyMembers } from '../../api/hooks/useJobWorkOrders';
 import { useJobWorkCategories } from '../../api/hooks/useJobWork';
+import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import { getErrorMessage } from '../../api/services/jobworkApi';
-import { DeliveryMode, JobWorkOrder, SkipReasonType, StockCheckLine, StockCheckResult } from '../../api/types';
+import {
+	DeliveryMode,
+	JobWorkCompanyMember,
+	JobWorkOrder,
+	SkipReasonType,
+	StockCheckLine,
+	StockCheckResult
+} from '../../api/types';
 
 type Row = {
 	category: number;
@@ -33,6 +43,8 @@ type Row = {
 	skipReason: string;
 	qty: string;
 	uom: number | null;
+	startDate: string;
+	dueDate: string;
 };
 
 type Props = {
@@ -46,12 +58,17 @@ type Props = {
 function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props) {
 	const { data: categories = [] } = useJobWorkCategories();
 	const { data: uoms = [] } = useUoms();
+	const { data: status } = useJobWorkStatus();
+	const isAdmin = !!status?.is_admin;
+	const { data: members = [] } = useJobWorkCompanyMembers(open && isAdmin);
 	const { mutateAsync, isPending } = useCreateJobWorkOrder();
 
 	const [fromStock, setFromStock] = useState('0');
 	const [forJob, setForJob] = useState('0');
 	const [mode, setMode] = useState<DeliveryMode>('partial');
+	const [orderDate, setOrderDate] = useState(getTodayIso());
 	const [dueDate, setDueDate] = useState('');
+	const [selectedMembers, setSelectedMembers] = useState<JobWorkCompanyMember[]>([]);
 	const [remarks, setRemarks] = useState('');
 	const [rows, setRows] = useState<Row[]>([]);
 
@@ -65,10 +82,13 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 
 		const job = Number(line.suggested_job_work_qty) || Number(line.remaining_qty);
 		const stock = Number(line.remaining_qty) - job;
+		const today = getTodayIso();
 		setFromStock(String(stock > 0 ? stock : 0));
 		setForJob(String(job));
 		setMode(stock > 0 ? 'partial' : 'full');
+		setOrderDate(today);
 		setDueDate(salesOrder?.delivery_date ?? '');
+		setSelectedMembers([]);
 		setRemarks('');
 		setRows(
 			activeCategories.map((c) => ({
@@ -78,7 +98,9 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 				skipType: 'not_required',
 				skipReason: '',
 				qty: String(job),
-				uom: line.uom
+				uom: line.uom,
+				startDate: today,
+				dueDate: salesOrder?.delivery_date ?? ''
 			}))
 		);
 	}, [open, line, salesOrder, activeCategories]);
@@ -121,12 +143,18 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 				qty_from_stock: fromStock || 0,
 				qty_for_job_work: forJob,
 				delivery_mode: mode,
+				order_date: orderDate || getTodayIso(),
 				due_date: dueDate || null,
+				...(isAdmin && selectedMembers.length > 0
+					? { assigned_members: selectedMembers.map((m) => m.id) }
+					: {}),
 				remarks,
 				stages: rows.map((r) => ({
 					category: r.category,
 					planned_qty: r.skip || r.qty === '' ? null : r.qty,
 					uom: r.uom,
+					start_date: r.skip ? null : r.startDate || null,
+					due_date: r.skip ? null : r.dueDate || null,
 					skip: r.skip,
 					skip_reason_type: r.skip ? r.skipType : '',
 					skip_reason: r.skip ? r.skipReason : ''
@@ -160,8 +188,8 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 				· Available stock: <b>{fmtQty(line.available_qty)}</b>
 			</Alert>
 
-			<Typography variant="subtitle2">1. How much from stock and how much by job work?</Typography>
-			<div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+			<Typography variant="subtitle2">1. Quantities & Schedule Dates</Typography>
+			<div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
 				<TextField
 					label={`From stock (${line.uom_code})`}
 					type="number"
@@ -178,6 +206,14 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
 				/>
 				<TextField
+					label="Order date *"
+					type="date"
+					required
+					value={orderDate}
+					onChange={(e) => setOrderDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+				<TextField
 					label="Due date"
 					type="date"
 					value={dueDate}
@@ -189,6 +225,37 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 				<Alert severity="error">
 					Total {fmtQty(total)} is more than the remaining {fmtQty(remaining)}.
 				</Alert>
+			)}
+
+			{isAdmin && (
+				<Autocomplete
+					multiple
+					options={members}
+					value={selectedMembers}
+					onChange={(_, val) => setSelectedMembers(val)}
+					getOptionLabel={(o) => `${o.name} (@${o.username})`}
+					isOptionEqualToValue={(a, b) => a.id === b.id}
+					renderInput={(params) => (
+						<TextField
+							{...params}
+							label="Allocate to Team Members (Optional)"
+							placeholder="Choose members who should see & handle this job work..."
+							helperText="Only allocated members and admins will see this job work order."
+						/>
+					)}
+					renderTags={(val, getTagProps) =>
+						val.map((o, i) => (
+							<Chip
+								{...getTagProps({ index: i })}
+								key={o.id}
+								size="small"
+								color="primary"
+								variant="outlined"
+								label={o.name}
+							/>
+						))
+					}
+				/>
 			)}
 
 			{Number(fromStock) > 0 && (
@@ -217,7 +284,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 				</Box>
 			)}
 
-			<Typography variant="subtitle2">2. Stages (set quantity and unit for each stage)</Typography>
+			<Typography variant="subtitle2">2. Stages (quantity, unit, and schedule dates)</Typography>
 			<Box sx={{ overflowX: 'auto' }}>
 				<Table size="small">
 					<TableHead>
@@ -226,6 +293,8 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 							<TableCell sx={{ fontWeight: 700 }}>Skip?</TableCell>
 							<TableCell sx={{ fontWeight: 700 }}>Quantity</TableCell>
 							<TableCell sx={{ fontWeight: 700 }}>Unit</TableCell>
+							<TableCell sx={{ fontWeight: 700 }}>Start Date</TableCell>
+							<TableCell sx={{ fontWeight: 700 }}>Due Date</TableCell>
 						</TableRow>
 					</TableHead>
 					<TableBody>
@@ -234,12 +303,12 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 								key={r.category}
 								sx={{ opacity: r.skip ? 0.7 : 1 }}
 							>
-								<TableCell sx={{ minWidth: 150 }}>
+								<TableCell sx={{ minWidth: 145 }}>
 									<Typography fontWeight={600}>
 										{i + 1}. {r.name}
 									</Typography>
 								</TableCell>
-								<TableCell sx={{ minWidth: 260 }}>
+								<TableCell sx={{ minWidth: 220 }}>
 									<Checkbox
 										size="small"
 										checked={r.skip}
@@ -254,7 +323,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 												onChange={(e) =>
 													patchRow(i, { skipType: e.target.value as SkipReasonType })
 												}
-												sx={{ minWidth: 170 }}
+												sx={{ minWidth: 150 }}
 											>
 												<MenuItem value="not_required">Not needed</MenuItem>
 												<MenuItem value="already_finished">Already finished</MenuItem>
@@ -271,7 +340,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 										</Box>
 									)}
 								</TableCell>
-								<TableCell sx={{ minWidth: 130 }}>
+								<TableCell sx={{ minWidth: 115 }}>
 									<TextField
 										size="small"
 										type="number"
@@ -281,7 +350,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 										slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
 									/>
 								</TableCell>
-								<TableCell sx={{ minWidth: 190 }}>
+								<TableCell sx={{ minWidth: 165 }}>
 									<Autocomplete
 										size="small"
 										disabled={r.skip}
@@ -291,6 +360,26 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 										onChange={(_, v) => patchRow(i, { uom: v?.id ?? null })}
 										renderInput={(p) => <TextField {...p} />}
 										disableClearable={false}
+									/>
+								</TableCell>
+								<TableCell sx={{ minWidth: 145 }}>
+									<TextField
+										size="small"
+										type="date"
+										disabled={r.skip}
+										value={r.startDate}
+										onChange={(e) => patchRow(i, { startDate: e.target.value })}
+										slotProps={{ inputLabel: { shrink: true } }}
+									/>
+								</TableCell>
+								<TableCell sx={{ minWidth: 145 }}>
+									<TextField
+										size="small"
+										type="date"
+										disabled={r.skip}
+										value={r.dueDate}
+										onChange={(e) => patchRow(i, { dueDate: e.target.value })}
+										slotProps={{ inputLabel: { shrink: true } }}
 									/>
 								</TableCell>
 							</TableRow>

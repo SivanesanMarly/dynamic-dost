@@ -29,6 +29,7 @@ import PageShell from '../ui/PageShell';
 import StageCard from '../ui/StageCard';
 import FormDialog from '../ui/FormDialog';
 import ReservationsPanel from '../ui/ReservationsPanel';
+import { AllocateMembersDialog } from '../ui/AllocateMembersDialog';
 import { OrderStatusChip } from '../ui/StatusChips';
 import { fmtDate, fmtDateTime, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
@@ -43,6 +44,7 @@ import {
 } from '../forms/OperationDialogs';
 import { useCancelJobWorkOrder, useJobWorkOrder, useUnskipStage } from '../../api/hooks/useJobWorkOrders';
 import { useCancelAssignment } from '../../api/hooks/useJobWorkOperations';
+import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import { getErrorMessage } from '../../api/services/jobworkApi';
 import { JobWorkAssignment, JobWorkJobSheet, JobWorkStage } from '../../api/types';
 
@@ -52,6 +54,8 @@ function JobWorkOrderDetailView() {
 	const { orderId } = useParams();
 	const id = Number(orderId);
 	const perms = useJobWorkPerms();
+	const { data: statusInfo } = useJobWorkStatus();
+	const isAdmin = !!statusInfo?.is_admin;
 
 	const { data: order, isLoading, isError } = useJobWorkOrder(id);
 	const unskip = useUnskipStage();
@@ -67,6 +71,7 @@ function JobWorkOrderDetailView() {
 	const [receiveTarget, setReceiveTarget] = useState<JobWorkAssignment | null>(null);
 	const [cancelAssignTarget, setCancelAssignTarget] = useState<JobWorkAssignment | null>(null);
 	const [editOrder, setEditOrder] = useState(false);
+	const [allocateOpen, setAllocateOpen] = useState(false);
 	const [cancelOpen, setCancelOpen] = useState(false);
 	const [cancelReason, setCancelReason] = useState('');
 
@@ -160,6 +165,17 @@ function JobWorkOrderDetailView() {
 					>
 						Operations & Bills
 					</Button>
+					{isAdmin && (
+						<Button
+							variant="outlined"
+							color="primary"
+							onClick={() => setAllocateOpen(true)}
+							startIcon={<FuseSvgIcon size={15}>lucide:users</FuseSvgIcon>}
+							sx={{ textTransform: 'none' }}
+						>
+							Allocate members
+						</Button>
+					)}
 					{perms.editOrder && !closed && (
 						<Button
 							variant="outlined"
@@ -220,6 +236,39 @@ function JobWorkOrderDetailView() {
 							label={`Active stage: ${order.current_stage}`}
 						/>
 					)}
+					<Box sx={{ flex: 1 }} />
+					<Stack
+						direction="row"
+						spacing={0.5}
+						alignItems="center"
+						flexWrap="wrap"
+						useFlexGap
+					>
+						<Typography
+							variant="caption"
+							color="text.secondary"
+							sx={{ fontWeight: 700, mr: 0.5 }}
+						>
+							Allocated:
+						</Typography>
+						{(order.assigned_members_detail ?? []).length === 0 ? (
+							<Chip
+								size="small"
+								variant="outlined"
+								label="Admins only"
+							/>
+						) : (
+							(order.assigned_members_detail ?? []).map((m) => (
+								<Chip
+									key={m.id}
+									size="small"
+									color="primary"
+									variant="outlined"
+									label={m.name}
+								/>
+							))
+						)}
+					</Stack>
 				</Box>
 
 				{order.stages.length > 0 && (
@@ -255,6 +304,15 @@ function JobWorkOrderDetailView() {
 
 				<div className="grid grid-cols-2 gap-x-8 gap-y-3 md:grid-cols-4">
 					<Info
+						label="Order date"
+						value={fmtDate(order.order_date)}
+						bold
+					/>
+					<Info
+						label="Due date"
+						value={fmtDate(order.due_date)}
+					/>
+					<Info
 						label="Sales order"
 						value={order.sales_order_number}
 					/>
@@ -265,10 +323,6 @@ function JobWorkOrderDetailView() {
 					<Info
 						label="Customer"
 						value={order.customer_name}
-					/>
-					<Info
-						label="Due date"
-						value={fmtDate(order.due_date)}
 					/>
 					<Info
 						label="Item"
@@ -517,6 +571,11 @@ function JobWorkOrderDetailView() {
 				open={editOrder}
 				order={order}
 				onClose={() => setEditOrder(false)}
+			/>
+			<AllocateMembersDialog
+				open={allocateOpen}
+				order={order}
+				onClose={() => setAllocateOpen(false)}
 			/>
 
 			<FormDialog

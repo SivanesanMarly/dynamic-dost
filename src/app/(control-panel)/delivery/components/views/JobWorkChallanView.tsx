@@ -93,6 +93,8 @@ export default function JobWorkChallanView() {
 	const [pageSize, setPageSize] = useState(20);
 	const [filterStatus, setFilterStatus] = useState('');
 	const [filterWarehouse, setFilterWarehouse] = useState('');
+	const [filterDateFrom, setFilterDateFrom] = useState('');
+	const [filterDateTo, setFilterDateTo] = useState('');
 
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [editChallan, setEditChallan] = useState<JobWorkChallan | null>(null);
@@ -110,6 +112,8 @@ export default function JobWorkChallanView() {
 	const filterParams: Record<string, string> = {};
 	if (filterStatus) filterParams.status = filterStatus;
 	if (filterWarehouse) filterParams.warehouse = filterWarehouse;
+	if (filterDateFrom) filterParams.date_from = filterDateFrom;
+	if (filterDateTo) filterParams.date_to = filterDateTo;
 
 	const { data, isLoading, refetch, isFetching } = useJobWorkDCPage(filterParams);
 	const { data: warehouses } = useWarehousesMinimal();
@@ -146,7 +150,11 @@ export default function JobWorkChallanView() {
 	const totalCount = data?.count ?? 0;
 	const sent = rows.filter(r => r.status === 'sent').length;
 	const partial = rows.filter(r => r.status === 'partially_received').length;
-	const activeFilterCount = (filterStatus ? 1 : 0) + (filterWarehouse ? 1 : 0);
+	const activeFilterCount =
+		(filterStatus ? 1 : 0) +
+		(filterWarehouse ? 1 : 0) +
+		(filterDateFrom ? 1 : 0) +
+		(filterDateTo ? 1 : 0);
 
 	function addItem() {
 		setForm(f => ({ ...f, items: [...f.items, { _key: keyCounter++, product: 0, uom: 0, quantity_sent: '', quantity_received: '0', remarks: '' }] }));
@@ -352,7 +360,7 @@ export default function JobWorkChallanView() {
 			<Box sx={{ px: { xs: 2, sm: 2.5 }, pt: 2, pb: 2 }}>
 				<Box sx={{
 					display: 'grid', gap: 1.5, alignItems: 'center',
-					gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0,1fr))', md: 'repeat(3, minmax(0,1fr))' }
+					gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0,1fr))', md: 'repeat(4, minmax(0,1fr))' }
 				}}>
 					<FormControl size="small" fullWidth>
 						<InputLabel>Warehouse</InputLabel>
@@ -371,11 +379,35 @@ export default function JobWorkChallanView() {
 								<MenuItem key={s} value={s} sx={{ textTransform: 'capitalize' }}>{s.replace('_', ' ')}</MenuItem>)}
 						</Select>
 					</FormControl>
+					<TextField
+						size="small"
+						type="date"
+						label="DC Date From"
+						value={filterDateFrom}
+						onChange={e => { setFilterDateFrom(e.target.value); setPage(0); }}
+						InputLabelProps={{ shrink: true }}
+						fullWidth
+					/>
+					<TextField
+						size="small"
+						type="date"
+						label="DC Date To"
+						value={filterDateTo}
+						onChange={e => { setFilterDateTo(e.target.value); setPage(0); }}
+						InputLabelProps={{ shrink: true }}
+						fullWidth
+					/>
 				</Box>
 				{activeFilterCount > 0 && (
 					<Stack direction="row" sx={{ mt: 1.5 }}>
 						<Button size="small" variant="outlined" color="inherit"
-							onClick={() => { setFilterStatus(''); setFilterWarehouse(''); setPage(0); }}
+							onClick={() => {
+								setFilterStatus('');
+								setFilterWarehouse('');
+								setFilterDateFrom('');
+								setFilterDateTo('');
+								setPage(0);
+							}}
 							startIcon={<FuseSvgIcon size={14}>lucide:x</FuseSvgIcon>}
 							sx={{ ml: 'auto', borderRadius: 2, textTransform: 'none', fontWeight: 600, borderColor: 'divider' }}>
 							Clear filters ({activeFilterCount})

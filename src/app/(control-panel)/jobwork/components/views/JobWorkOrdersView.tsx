@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, IconButton, MenuItem, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 import Link from '@fuse/core/Link';
 import { useNavigate } from 'react-router';
@@ -12,19 +12,41 @@ import { OrderStatusChip } from '../ui/StatusChips';
 import { jobworkAccent } from '../ui/accent';
 import { fmtCurrency, fmtDate, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
-import { useJobWorkOrders } from '../../api/hooks/useJobWorkOrders';
+import { DateRangeFilterBar, DateRangeValue } from '../ui/DateRangeFilterBar';
+import { AllocateMembersDialog } from '../ui/AllocateMembersDialog';
+import { useJobWorkCompanyMembers, useJobWorkOrders } from '../../api/hooks/useJobWorkOrders';
 import { useJobWorkDashboard } from '../../api/hooks/useJobWorkOperations';
-import { useErrorMessage } from '../../api/hooks/useJobWorkSetup';
+import { useErrorMessage, useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import SetupBanner from '../ui/SetupBanner';
 import { JobWorkOrder } from '../../api/types';
 
 function JobWorkOrdersView() {
 	const navigate = useNavigate();
 	const perms = useJobWorkPerms();
-	const { data = [], isLoading, error } = useJobWorkOrders();
-	const { data: dash } = useJobWorkDashboard();
-	const errorMessage = useErrorMessage(error);
+	const { data: statusInfo } = useJobWorkStatus();
+	const isAdmin = !!statusInfo?.is_admin;
+
+	const [dateRange, setDateRange] = useState<DateRangeValue>({ date_from: '', date_to: '' });
 	const [status, setStatus] = useState('');
+	const [memberFilter, setMemberFilter] = useState('');
+	const [allocateTarget, setAllocateTarget] = useState<JobWorkOrder | null>(null);
+
+	const queryParams = useMemo(
+		() => ({
+			date_from: dateRange.date_from || undefined,
+			date_to: dateRange.date_to || undefined,
+			assigned_member: memberFilter || undefined
+		}),
+		[dateRange, memberFilter]
+	);
+
+	const { data = [], isLoading, error } = useJobWorkOrders(queryParams);
+	const { data: dash } = useJobWorkDashboard({
+		date_from: dateRange.date_from || undefined,
+		date_to: dateRange.date_to || undefined
+	});
+	const { data: companyMembers = [] } = useJobWorkCompanyMembers(isAdmin);
+	const errorMessage = useErrorMessage(error);
 
 	const rows = useMemo(() => {
 		if (!status) return data;
@@ -40,27 +62,31 @@ function JobWorkOrdersView() {
 		{
 			header: 'Job order',
 			render: (r) => (
-				<Typography
-					component={Link}
-					to={`/apps/jobwork/orders/${r.id}`}
-					sx={{ fontWeight: 700, fontSize: 13.5, '&:hover': { color: jobworkAccent.solid } }}
-				>
-					{r.order_number}
-				</Typography>
+				<Box>
+					<Typography
+						component={Link}
+						to={`/apps/jobwork/orders/${r.id}`}
+						sx={{ fontWeight: 700, fontSize: 13.5, '&:hover': { color: jobworkAccent.solid } }}
+					>
+						{r.order_number}
+					</Typography>
+					<Typography
+						variant="caption"
+						display="block"
+						color="text.secondary"
+					>
+						{r.sales_order_number}
+						{r.customer_po_ref ? ` · PO ${r.customer_po_ref}` : ''}
+					</Typography>
+				</Box>
 			)
 		},
 		{
-			header: 'Sales order',
+			header: 'Order Date',
 			render: (r) => (
-				<Box>
-					<Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{r.sales_order_number}</Typography>
-					<Typography
-						variant="caption"
-						color="text.secondary"
-					>
-						{r.customer_po_ref ? `PO: ${r.customer_po_ref}` : '—'}
-					</Typography>
-				</Box>
+				<Typography sx={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>
+					{fmtDate(r.order_date)}
+				</Typography>
 			)
 		},
 		{ header: 'Customer', render: (r) => r.customer_name },
@@ -102,14 +128,65 @@ function JobWorkOrdersView() {
 			)
 		},
 		{
-			header: 'Due',
+			header: 'Allocated To',
+			render: (r) => {
+				const allocated = r.assigned_members_detail ?? [];
+				return (
+					<Stack
+						direction="row"
+						spacing={0.5}
+						alignItems="center"
+						flexWrap="wrap"
+						useFlexGap
+					>
+						{allocated.length === 0 ? (
+							<Typography
+								variant="caption"
+								color="text.secondary"
+							>
+								Admins only
+							</Typography>
+						) : (
+							allocated.slice(0, 2).map((m) => (
+								<Chip
+									key={m.id}
+									size="small"
+									color="primary"
+									variant="outlined"
+									label={m.name}
+								/>
+							))
+						)}
+						{allocated.length > 2 && (
+							<Chip
+								size="small"
+								label={`+${allocated.length - 2}`}
+							/>
+						)}
+						{isAdmin && (
+							<Tooltip title="Allocate team members">
+								<IconButton
+									size="small"
+									color="primary"
+									onClick={() => setAllocateTarget(r)}
+								>
+									<FuseSvgIcon size={15}>lucide:user-plus</FuseSvgIcon>
+								</IconButton>
+							</Tooltip>
+						)}
+					</Stack>
+				);
+			}
+		},
+		{
+			header: 'Due Date',
 			render: (r) => {
 				const overdue = (r.status === 'pending' || r.status === 'in_progress') && isDateOverdue(r.due_date);
 				return (
 					<Typography
 						variant="body2"
 						color={overdue ? 'error.main' : 'text.primary'}
-						sx={{ fontWeight: overdue ? 700 : 400 }}
+						sx={{ fontWeight: overdue ? 700 : 400, whiteSpace: 'nowrap' }}
 					>
 						{fmtDate(r.due_date)}
 						{overdue ? ' !' : ''}
@@ -129,7 +206,18 @@ function JobWorkOrdersView() {
 				<Stack
 					direction="row"
 					spacing={1}
+					flexWrap="wrap"
+					useFlexGap
 				>
+					<Button
+						variant="outlined"
+						component={Link}
+						to="/apps/jobwork/overview"
+						startIcon={<FuseSvgIcon size={15}>lucide:bar-chart-3</FuseSvgIcon>}
+						sx={{ textTransform: 'none' }}
+					>
+						Overview & Charts
+					</Button>
 					<Button
 						variant="outlined"
 						component={Link}
@@ -153,6 +241,18 @@ function JobWorkOrdersView() {
 			}
 		>
 			<SetupBanner />
+
+			{statusInfo && !isAdmin && (
+				<Alert severity="info">
+					Showing only Job Work orders allocated to you by Super Admin / Company Admin.
+				</Alert>
+			)}
+
+			<DateRangeFilterBar
+				label="Order Date Filter"
+				value={dateRange}
+				onChange={setDateRange}
+			/>
 
 			{dash && (
 				<div className="grid grid-cols-2 gap-3 md:grid-cols-5">
@@ -237,9 +337,9 @@ function JobWorkOrdersView() {
 				rows={rows}
 				columns={columns}
 				isLoading={isLoading}
-				searchPlaceholder="Search job order, sales order, PO, customer, item…"
+				searchPlaceholder="Search job order, sales order, PO, customer, item, member…"
 				searchText={(r) =>
-					`${r.order_number} ${r.sales_order_number} ${r.customer_po_ref} ${r.customer_name} ${r.product_name} ${r.product_code}`
+					`${r.order_number} ${r.order_date} ${r.sales_order_number} ${r.customer_po_ref} ${r.customer_name} ${r.product_name} ${r.product_code} ${(r.assigned_members_detail ?? []).map((m) => m.name).join(' ')}`
 				}
 				addLabel="New job work order"
 				canCreate={false}
@@ -256,7 +356,7 @@ function JobWorkOrdersView() {
 							label="Status"
 							value={status}
 							onChange={(e) => setStatus(e.target.value)}
-							sx={{ minWidth: 170, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+							sx={{ minWidth: 160, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
 						>
 							<MenuItem value="">All</MenuItem>
 							<MenuItem value="overdue">Overdue Only</MenuItem>
@@ -265,6 +365,26 @@ function JobWorkOrdersView() {
 							<MenuItem value="completed">Completed</MenuItem>
 							<MenuItem value="cancelled">Cancelled</MenuItem>
 						</TextField>
+						{isAdmin && (
+							<TextField
+								select
+								size="small"
+								label="Allocated Member"
+								value={memberFilter}
+								onChange={(e) => setMemberFilter(e.target.value)}
+								sx={{ minWidth: 185, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+							>
+								<MenuItem value="">All Members</MenuItem>
+								{companyMembers.map((m) => (
+									<MenuItem
+										key={m.id}
+										value={String(m.id)}
+									>
+										{m.name} (@{m.username})
+									</MenuItem>
+								))}
+							</TextField>
+						)}
 						{perms.createOrder && (
 							<>
 								<Box sx={{ flex: 1 }} />
@@ -279,6 +399,12 @@ function JobWorkOrdersView() {
 						)}
 					</>
 				}
+			/>
+
+			<AllocateMembersDialog
+				open={!!allocateTarget}
+				order={allocateTarget}
+				onClose={() => setAllocateTarget(null)}
 			/>
 		</PageShell>
 	);
