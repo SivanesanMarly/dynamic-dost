@@ -96,6 +96,11 @@ export interface JobWorkStage {
 	uom: number | null;
 	uom_code: string | null;
 	completed_qty: Decimal | null;
+	assigned_total?: Decimal;
+	received_total?: Decimal;
+	has_job_sheet?: boolean;
+	assignments?: JobWorkAssignment[];
+	job_sheet?: JobWorkJobSheet | null;
 	due_date: string | null;
 	notes: string;
 	started_at: string | null;
@@ -117,6 +122,17 @@ export interface JobWorkLogEntry {
 	stage_name: string | null;
 	performed_by_name: string | null;
 	performed_at: string;
+}
+
+export interface JobWorkDeliveryChallanRef {
+	id: number;
+	dc_number: string;
+	dc_date: string;
+	status: string;
+	supplier_name: string;
+	warehouse_name: string;
+	assignment: number | null;
+	worker_name: string | null;
 }
 
 export interface JobWorkOrder {
@@ -153,6 +169,7 @@ export interface JobWorkOrder {
 	cancelled_at: string | null;
 	cancel_reason: string;
 	logs?: JobWorkLogEntry[];
+	delivery_challans?: JobWorkDeliveryChallanRef[];
 	released_count?: number;
 }
 
@@ -259,8 +276,313 @@ export interface JobWorkSetupResult {
 	admin_roles_updated: number;
 }
 
-export interface JobWorkAssignment { id: number; stage: number; worker: number; worker_name: string; job_type: number; job_type_name: string; assigned_qty: Decimal; received_qty: Decimal; rate: Decimal; status: string; due_date: string | null; notes: string; }
-export interface JobWorkIssue { id: number; issue_number: string; assignment: number; warehouse: number; issue_date: string; status: string; remarks: string; }
-export interface JobWorkReceipt { id: number; receipt_number: string; assignment: number; warehouse: number; output_product: number; uom: number; receipt_date: string; good_qty: Decimal; waste_qty: Decimal; rejected_qty: Decimal; rolls_used: Decimal; pullers_used: Decimal; remarks: string; }
-export interface JobWorkShortage { id: number; assignment: number; receipt: number | null; material_name: string; issued_qty: Decimal; used_qty: Decimal; shortage_qty: Decimal; deduction_rate: Decimal; deduction_amount: Decimal; }
-export interface JobWorkBill { id: number; bill_number: string; worker: number; bill_date: string; gross_amount: Decimal; deduction_amount: Decimal; payable_amount: Decimal; status: string; remarks: string; }
+/* ───────────────────────── Phases 3-7 Operational Types ───────────────────────── */
+export type AssignmentStatus = 'open' | 'partial' | 'received' | 'cancelled';
+export type BillStatus = 'draft' | 'approved' | 'paid' | 'cancelled';
+export type ZipEndType = 'none' | 'open_end' | 'close_end';
+
+export interface JobWorkAssignment {
+	id: number;
+	stage: number;
+	stage_name: string;
+	stage_status: StageStatus;
+	order_id: number;
+	order_number: string;
+	customer_name: string;
+	product_id: number;
+	product_name: string;
+	product_code: string;
+	order_uom_id: number;
+	order_uom_code: string;
+	worker: number;
+	worker_name: string;
+	worker_code: string;
+	worker_phone: string;
+	job_type: number;
+	job_type_name: string;
+	job_type_code: string;
+	uom_code: string;
+	assigned_qty: Decimal;
+	received_qty: Decimal;
+	pending_qty: Decimal;
+	rate: Decimal;
+	estimated_cost: Decimal;
+	status: AssignmentStatus;
+	due_date: string | null;
+	notes: string;
+	issues_count: number;
+	receipts_count: number;
+	cancelled_at: string | null;
+	cancel_reason: string;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface JobWorkIssueLine {
+	id: number;
+	product: number;
+	product_name: string;
+	product_code: string;
+	uom: number;
+	uom_code: string;
+	qty: Decimal;
+	rolls_issued: Decimal;
+	pullers_issued: Decimal;
+	deduction_rate: Decimal;
+}
+
+export interface JobWorkIssue {
+	id: number;
+	issue_number: string;
+	assignment: number;
+	order_id: number;
+	order_number: string;
+	sales_order_number: string;
+	product_name: string;
+	stage_id: number;
+	stage_name: string;
+	job_type_name: string;
+	worker_id: number;
+	worker_name: string;
+	worker_code: string;
+	worker_phone: string;
+	worker_address: string;
+	worker_city: string;
+	worker_state: string;
+	worker_pincode: string;
+	worker_gst: string;
+	warehouse: number;
+	warehouse_name: string;
+	warehouse_code: string;
+	issue_date: string;
+	expected_return_date: string | null;
+	status: string;
+	transport_name: string;
+	lr_number: string;
+	vehicle_number: string;
+	driver_name: string;
+	delivery_challan: number | null;
+	delivery_challan_number: string | null;
+	remarks: string;
+	posted_by_name: string | null;
+	posted_at: string | null;
+	lines: JobWorkIssueLine[];
+	created_at: string;
+}
+
+export interface JobWorkReceipt {
+	id: number;
+	receipt_number: string;
+	assignment: number;
+	order_id: number;
+	order_number: string;
+	stage_id: number;
+	stage_name: string;
+	worker_id: number;
+	worker_name: string;
+	worker_code: string;
+	job_type_name: string;
+	rate: Decimal;
+	warehouse: number;
+	warehouse_name: string;
+	output_product: number;
+	output_product_name: string;
+	output_product_code: string;
+	uom: number;
+	uom_code: string;
+	receipt_date: string;
+	good_qty: Decimal;
+	waste_qty: Decimal;
+	rejected_qty: Decimal;
+	yield_percent: number;
+	rolls_used: Decimal;
+	pullers_used: Decimal;
+	gross_value: Decimal;
+	shortage_deduction: Decimal;
+	is_billed: boolean;
+	bill_number: string | null;
+	remarks: string;
+	received_by_name: string | null;
+	created_at: string;
+}
+
+export interface JobWorkShortage {
+	id: number;
+	assignment: number;
+	receipt: number | null;
+	receipt_number: string | null;
+	order_id: number;
+	order_number: string;
+	stage_name: string;
+	worker_id: number;
+	worker_name: string;
+	material_name: string;
+	issued_qty: Decimal;
+	used_qty: Decimal;
+	shortage_qty: Decimal;
+	deduction_rate: Decimal;
+	deduction_amount: Decimal;
+	is_waived: boolean;
+	waive_reason: string;
+	waived_by_name: string | null;
+	waived_at: string | null;
+}
+
+export interface JobWorkJobSheetLine {
+	id: number;
+	product: number;
+	product_name: string;
+	product_code: string;
+	uom: string;
+	qty_per_unit: Decimal;
+	required_qty: Decimal;
+}
+
+export interface JobWorkJobSheet {
+	id: number;
+	stage: number;
+	stage_name: string;
+	stage_planned_qty: Decimal | null;
+	stage_uom_code: string;
+	order_id: number;
+	order_number: string;
+	sales_order_number: string;
+	customer_name: string;
+	product_name: string;
+	product_code: string;
+	bom: number | null;
+	bom_code: string | null;
+	zip_end_type: ZipEndType;
+	zip_end_type_display: string;
+	margin_inches: Decimal;
+	cut_length_inches: Decimal;
+	total_inches: Decimal;
+	inches_per_roll: Decimal;
+	rolls_required: Decimal;
+	extra_percent: Decimal;
+	rolls_with_extra: Decimal;
+	generated_by: number | null;
+	generated_by_name: string | null;
+	generated_at: string;
+	lines: JobWorkJobSheetLine[];
+}
+
+export interface JobWorkBillLine {
+	id: number;
+	assignment: number;
+	receipt: number;
+	receipt_number: string;
+	receipt_date: string;
+	order_number: string;
+	stage_name: string;
+	job_type_name: string;
+	output_product_name: string;
+	uom_code: string;
+	qty: Decimal;
+	rate: Decimal;
+	amount: Decimal;
+	deduction: Decimal;
+	net: Decimal;
+}
+
+export interface JobWorkBill {
+	id: number;
+	bill_number: string;
+	worker: number;
+	worker_name: string;
+	worker_code: string;
+	worker_phone: string;
+	worker_address: string;
+	worker_city: string;
+	worker_state: string;
+	worker_gst: string;
+	worker_pan: string;
+	worker_bank_name: string;
+	worker_bank_account: string;
+	worker_bank_ifsc: string;
+	bill_date: string;
+	gross_amount: Decimal;
+	deduction_amount: Decimal;
+	gst_percent: Decimal;
+	gst_amount: Decimal;
+	tds_percent: Decimal;
+	tds_amount: Decimal;
+	payable_amount: Decimal;
+	status: BillStatus;
+	status_display: string;
+	approved_by_name: string | null;
+	approved_at: string | null;
+	paid_by_name: string | null;
+	paid_at: string | null;
+	payment_mode: string;
+	payment_reference: string;
+	cancel_reason: string;
+	remarks: string;
+	created_by_name: string | null;
+	created_at: string;
+	lines: JobWorkBillLine[];
+}
+
+export interface JobWorkDashboard {
+	orders: {
+		total: number;
+		pending: number;
+		in_progress: number;
+		completed: number;
+		cancelled: number;
+		overdue: number;
+	};
+	operations: {
+		active_assignments: number;
+		overdue_assignments: number;
+		pending_receipt_qty: Decimal;
+		total_good_qty: Decimal;
+		total_waste_qty: Decimal;
+		total_rejected_qty: Decimal;
+		overall_yield_percent: number;
+		unbilled_receipts_count: number;
+		draft_bills_payable: Decimal;
+		approved_bills_payable: Decimal;
+		paid_bills_total: Decimal;
+		total_shortage_deduction: Decimal;
+		linked_delivery_challans: number;
+	};
+	stage_pipeline: {
+		category_id: number;
+		category_name: string;
+		category_code: string;
+		sequence: number;
+		ready: number;
+		in_progress: number;
+		completed: number;
+		planned_qty: Decimal;
+	}[];
+	worker_scorecard: {
+		worker_id: number;
+		worker_name: string;
+		worker_code: string;
+		total_assignments: number;
+		active_assignments: number;
+		assigned_qty: Decimal;
+		good_qty: Decimal;
+		waste_qty: Decimal;
+		rejected_qty: Decimal;
+		pending_qty: Decimal;
+		yield_percent: number;
+		shortage_deduction: Decimal;
+		total_billed: Decimal;
+	}[];
+	overdue_assignments: {
+		id: number;
+		order_id: number;
+		order_number: string;
+		stage_name: string;
+		worker_name: string;
+		job_type_name: string;
+		assigned_qty: Decimal;
+		due_date: string | null;
+		days_overdue: number;
+		status: AssignmentStatus;
+	}[];
+}
+

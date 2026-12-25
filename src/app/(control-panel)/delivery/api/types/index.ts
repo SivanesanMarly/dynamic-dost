@@ -154,6 +154,10 @@ export interface JobWorkChallan {
 	department_name?: string;
 	supplier: number;
 	supplier_name?: string;
+	job_work_order?: number | null;
+	job_work_order_number?: string | null;
+	job_work_assignment?: number | null;
+	job_work_worker_name?: string | null;
 	status?: 'draft' | 'sent' | 'partially_received' | 'received' | 'cancelled';
 	transport_name: string;
 	lr_number: string;

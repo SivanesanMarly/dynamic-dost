@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { type MRT_ColumnDef } from 'material-react-table';
 import {
 	Alert, Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent,
@@ -7,9 +7,10 @@ import {
 } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 import FusePageCarded from '@fuse/core/FusePageCarded';
+import Link from '@fuse/core/Link';
 import { styled } from '@mui/material/styles';
 import useThemeMediaQuery from '@fuse/hooks/useThemeMediaQuery';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import DataTable from 'src/components/data-table/DataTable';
 import {
 	ADMIN_ACCENTS, AdminListLayout, AdminPageHeader, GradientButton, KpiTile,
@@ -19,6 +20,7 @@ import { useWarehousesMinimal, useDepartmentsMinimal } from 'src/app/(control-pa
 import { useSuppliers } from 'src/app/(control-panel)/suppliers/api/hooks/useSuppliers';
 import { useProducts } from 'src/app/(control-panel)/products/api/hooks/useProducts';
 import { useUoms } from 'src/app/(control-panel)/products/api/hooks/useUoms';
+import { useJobWorkOrders } from 'src/app/(control-panel)/jobwork/api/hooks/useJobWorkOrders';
 import type { Supplier } from 'src/app/(control-panel)/suppliers/api/types';
 import type { Product, UnitOfMeasure } from '@/app/(control-panel)/products/api/types';
 import {
@@ -66,7 +68,7 @@ async function parseApiError(e: unknown): Promise<string> {
 type ItemForm = JobWorkItem & { _key: number };
 type FormState = {
 	dc_date: string; warehouse: number | ''; department: number | '';
-	supplier: number | ''; transport_name: string; lr_number: string;
+	supplier: number | ''; job_work_order: number | ''; transport_name: string; lr_number: string;
 	driver_name: string; mbl_number: string; remarks: string; items: ItemForm[];
 };
 type ReceiptItemForm = {
@@ -77,7 +79,7 @@ type ReceiptItemForm = {
 
 const today = new Date().toISOString().split('T')[0];
 const EMPTY_FORM: FormState = {
-	dc_date: today, warehouse: '', department: '', supplier: '',
+	dc_date: today, warehouse: '', department: '', supplier: '', job_work_order: '',
 	transport_name: '', lr_number: '', driver_name: '', mbl_number: '',
 	remarks: '', items: []
 };
@@ -86,6 +88,7 @@ let keyCounter = 0;
 export default function JobWorkChallanView() {
 	const isMobile = useThemeMediaQuery((theme) => theme.breakpoints.down('md'));
 	const navigate = useNavigate();
+	const [searchParams, setSearchParams] = useSearchParams();
 	const [page, setPage] = useState(0);
 	const [pageSize, setPageSize] = useState(20);
 	const [filterStatus, setFilterStatus] = useState('');
@@ -114,7 +117,23 @@ export default function JobWorkChallanView() {
 	const { data: suppliers } = useSuppliers();
 	const { data: products } = useProducts();
 	const { data: uoms } = useUoms();
+	const { data: jobWorkOrders = [] } = useJobWorkOrders();
 	const { data: receiptsData } = useJobWorkReceipts(receiptChallan?.id ?? 0);
+
+	// Auto-open New Challan pre-linked when navigated from Job Work Order Detail (?jobWorkOrder=<id>)
+	useEffect(() => {
+		const jwoParam = searchParams.get('jobWorkOrder');
+		if (jwoParam) {
+			const jwoId = Number(jwoParam);
+			if (jwoId) {
+				setEditChallan(null);
+				setForm({ ...EMPTY_FORM, job_work_order: jwoId });
+				setError('');
+				setDialogOpen(true);
+				setSearchParams({}, { replace: true });
+			}
+		}
+	}, [searchParams, setSearchParams]);
 
 	const createMutation = useCreateJobWorkDC();
 	const updateMutation = useUpdateJobWorkDC();
@@ -145,6 +164,7 @@ export default function JobWorkChallanView() {
 			warehouse: challan.warehouse,
 			department: challan.department ?? '',
 			supplier: challan.supplier,
+			job_work_order: challan.job_work_order ?? '',
 			transport_name: challan.transport_name,
 			lr_number: challan.lr_number,
 			driver_name: challan.driver_name,
@@ -193,6 +213,7 @@ export default function JobWorkChallanView() {
 			warehouse: Number(form.warehouse),
 			department: form.department ? Number(form.department) : null,
 			supplier: Number(form.supplier),
+			job_work_order: form.job_work_order ? Number(form.job_work_order) : null,
 			transport_name: form.transport_name,
 			lr_number: form.lr_number,
 			driver_name: form.driver_name,
@@ -246,13 +267,25 @@ export default function JobWorkChallanView() {
 				</Typography>
 			),
 			muiTableHeadCellProps: { align: 'center' }, muiTableBodyCellProps: { align: 'center' } },
-		{ accessorKey: 'dc_number', header: 'JWC number', size: 160,
+		{ accessorKey: 'dc_number', header: 'JWC number', size: 185,
 			Cell: ({ row }) => (
 				<Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
 					<TileAvatar label={row.original.dc_number ?? 'J'} color={accent.solid} icon="lucide:wrench" />
 					<Box sx={{ minWidth: 0 }}>
 						<Typography noWrap sx={{ fontSize: 13.5, fontWeight: 700, fontFamily: 'monospace' }}>{row.original.dc_number}</Typography>
 						<Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>{row.original.dc_date}</Typography>
+						{row.original.job_work_order && row.original.job_work_order_number && (
+							<Chip
+								size="small"
+								variant="outlined"
+								color="info"
+								label={row.original.job_work_order_number}
+								component={Link}
+								to={`/apps/jobwork/orders/${row.original.job_work_order}`}
+								clickable
+								sx={{ mt: 0.4, height: 20, fontSize: 11 }}
+							/>
+						)}
 					</Box>
 				</Box>
 			) },
@@ -529,10 +562,18 @@ export default function JobWorkChallanView() {
 				<DialogContent dividers>
 					{error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 					<Stack spacing={2}>
-						<Stack direction="row" spacing={2} flexWrap="wrap">
+						<Stack direction="row" spacing={2} flexWrap="wrap" alignItems="center">
 							<TextField label="DC date *" type="date" value={form.dc_date}
 								onChange={e => setForm(f => ({ ...f, dc_date: e.target.value }))}
 								InputLabelProps={{ shrink: true }} sx={{ minWidth: 160 }} />
+							<Autocomplete
+								sx={{ minWidth: 300, flex: 1 }}
+								options={jobWorkOrders.filter(o => o.status !== 'cancelled')}
+								getOptionLabel={o => `${o.order_number} · ${o.product_name} (${o.customer_name})`}
+								value={jobWorkOrders.find(o => o.id === Number(form.job_work_order)) ?? null}
+								onChange={(_, v) => setForm(f => ({ ...f, job_work_order: v?.id ?? '' }))}
+								renderInput={p => <TextField {...p} label="Linked Job Work Order (optional)" />}
+							/>
 						</Stack>
 						<Typography variant="subtitle2" fontWeight={600} color="text.secondary">FROM</Typography>
 						<Stack direction="row" spacing={2} flexWrap="wrap">
