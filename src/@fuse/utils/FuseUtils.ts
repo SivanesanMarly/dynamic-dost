@@ -382,6 +382,14 @@ class FuseUtils {
 			return !userRole || (Array.isArray(userRole) && userRole.length === 0);
 		}
 
+		// Superusers have full access to all authenticated sections and routes
+		if (
+			(Array.isArray(userRole) && userRole.includes('superuser')) ||
+			userRole === 'superuser'
+		) {
+			return true;
+		}
+
 		// Check roles if userRole is an array
 		if (Array.isArray(userRole)) {
 			if (authArray.some((r) => typeof r === 'string' && !r.startsWith('perm:') && userRole.includes(r))) {
