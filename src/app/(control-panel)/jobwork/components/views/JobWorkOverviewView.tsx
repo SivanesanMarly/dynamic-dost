@@ -105,7 +105,7 @@ export default function JobWorkOverviewView() {
 
 	const memberBars: Datum[] = useMemo(() => {
 		return (dash?.member_workload ?? []).slice(0, 8).map((m, i) => ({
-			label: `${m.name} (${m.in_progress} active)`,
+			label: `${m.name} (${m.in_progress_orders} active)`,
 			value: m.total_orders,
 			color: WORKER_COLORS[i % WORKER_COLORS.length]
 		}));
