@@ -149,6 +149,7 @@ function StageCard({
 								· Assigned: <b>{fmtQty(assignedTotal)}</b> · Received: <b>{fmtQty(receivedTotal)}</b>
 							</>
 						)}
+						{stage.start_date && <> · Start: {fmtDate(stage.start_date)}</>}
 						{stage.due_date && <> · Due: {fmtDate(stage.due_date)}</>}
 					</Typography>
 
@@ -283,7 +284,7 @@ function StageCard({
 									onClick={onEdit}
 									sx={{ textTransform: 'none' }}
 								>
-									Edit qty / unit
+									Edit qty / dates
 								</Button>
 								{activeAssignments.length === 0 && (
 									<Button
@@ -340,6 +341,7 @@ function StageCard({
 								<TableRow>
 									<TableCell sx={{ fontWeight: 700 }}>Worker</TableCell>
 									<TableCell sx={{ fontWeight: 700 }}>Work Type</TableCell>
+									<TableCell sx={{ fontWeight: 700 }}>Assigned Date</TableCell>
 									<TableCell
 										align="right"
 										sx={{ fontWeight: 700 }}
@@ -388,6 +390,9 @@ function StageCard({
 												</Typography>
 											</TableCell>
 											<TableCell>{a.job_type_name}</TableCell>
+											<TableCell sx={{ whiteSpace: 'nowrap' }}>
+												{fmtDate(a.assigned_date)}
+											</TableCell>
 											<TableCell align="right">
 												<b>{fmtQty(a.received_qty)}</b> / {fmtQty(a.assigned_qty)}{' '}
 												{a.uom_code}
@@ -397,7 +402,7 @@ function StageCard({
 												<Typography
 													variant="body2"
 													color={overdue ? 'error.main' : 'text.primary'}
-													sx={{ fontWeight: overdue ? 700 : 400 }}
+													sx={{ fontWeight: overdue ? 700 : 400, whiteSpace: 'nowrap' }}
 												>
 													{fmtDate(a.due_date)}
 													{overdue ? ' (Overdue)' : ''}

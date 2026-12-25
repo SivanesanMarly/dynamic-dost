@@ -91,6 +91,7 @@ export function AssignWorkerDialog({
 	const [qty, setQty] = useState('');
 	const [rate, setRate] = useState('');
 	const [rateSource, setRateSource] = useState<string>('');
+	const [assignedDate, setAssignedDate] = useState(todayStr());
 	const [dueDate, setDueDate] = useState('');
 	const [notes, setNotes] = useState('');
 
@@ -101,6 +102,7 @@ export function AssignWorkerDialog({
 			setQty(remaining > 0 ? String(remaining) : '');
 			setRate('');
 			setRateSource('');
+			setAssignedDate(todayStr());
 			setDueDate(stage.due_date ?? order?.due_date ?? '');
 			setNotes('');
 		}
@@ -140,6 +142,7 @@ export function AssignWorkerDialog({
 				job_type: typeId,
 				assigned_qty: qty,
 				rate: rate === '' ? undefined : rate,
+				assigned_date: assignedDate || todayStr(),
 				due_date: dueDate || null,
 				notes
 			});
@@ -221,7 +224,14 @@ export function AssignWorkerDialog({
 				/>
 			</div>
 
-			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<TextField
+					label="Assigned Date *"
+					type="date"
+					value={assignedDate}
+					onChange={(e) => setAssignedDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
 				<TextField
 					label="Due Date"
 					type="date"
@@ -857,6 +867,7 @@ export function JobSheetDialog({
 	const generate = useGenerateJobSheet();
 	const [cutLength, setCutLength] = useState('');
 	const [zipEndType, setZipEndType] = useState<ZipEndType>('none');
+	const [sheetDate, setSheetDate] = useState(todayStr());
 	const [sheet, setSheet] = useState<JobWorkJobSheet | null>(null);
 
 	useEffect(() => {
@@ -864,6 +875,7 @@ export function JobSheetDialog({
 			setSheet(stage.job_sheet ?? null);
 			setCutLength(stage.job_sheet ? String(stage.job_sheet.cut_length_inches) : '');
 			setZipEndType(stage.job_sheet?.zip_end_type ?? 'none');
+			setSheetDate(stage.job_sheet?.sheet_date ?? todayStr());
 		}
 	}, [open, stage]);
 
@@ -878,7 +890,8 @@ export function JobSheetDialog({
 			const res = await generate.mutateAsync({
 				stage: stage.id,
 				cut_length_inches: cutLength,
-				zip_end_type: zipEndType
+				zip_end_type: zipEndType,
+				sheet_date: sheetDate || todayStr()
 			});
 			setSheet(res);
 			enqueueSnackbar('Cutting Job Sheet generated from active BOM & Roll Spec', { variant: 'success' });
@@ -897,7 +910,14 @@ export function JobSheetDialog({
 			onSubmit={submit}
 			maxWidth="md"
 		>
-			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<TextField
+					label="Sheet Date *"
+					type="date"
+					value={sheetDate}
+					onChange={(e) => setSheetDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
 				<TextField
 					label="Cut Length (inches) *"
 					type="number"

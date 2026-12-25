@@ -1,13 +1,18 @@
 import { api } from '@/utils/api';
 import { JobWorkSetupResult, JobWorkStatus } from '../types';
 
+export type DateFilterParams = { date_from?: string; date_to?: string };
+
 /** Builds the 5 standard calls (list / create / update / delete) for one resource. */
 export function crudApi<T extends { id?: number }>(resource: string) {
 	return {
-		list: async (): Promise<T[]> => {
+		list: async (params?: DateFilterParams): Promise<T[]> => {
 			// DRF normally returns { results }, but accepting a plain array keeps
 			// master selectors working with deployments that disable pagination.
-			const res = await api.get(`jobwork/${resource}/?page_size=10000`).json<{ results?: T[] } | T[]>();
+			const searchParams: Record<string, string> = { page_size: '10000' };
+			if (params?.date_from) searchParams.date_from = params.date_from;
+			if (params?.date_to) searchParams.date_to = params.date_to;
+			const res = await api.get(`jobwork/${resource}/`, { searchParams }).json<{ results?: T[] } | T[]>();
 			return Array.isArray(res) ? res : res.results ?? [];
 		},
 		get: (id: number): Promise<T> => api.get(`jobwork/${resource}/${id}/`).json(),

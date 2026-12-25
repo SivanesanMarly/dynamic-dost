@@ -1,17 +1,17 @@
 // src/app/(control-panel)/jobwork/api/hooks/useJobWork.ts
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { crudApi } from '../services/jobworkApi';
+import { crudApi, DateFilterParams } from '../services/jobworkApi';
 import { ItemRollSpec, JobWorkCategory, JobWorker, JobWorkerRate, JobWorkType } from '../types';
 
 function makeHooks<T extends { id?: number }>(resource: string) {
 	const api = crudApi<T>(resource);
 	const key = ['jobwork', resource];
 
-	const useList = () =>
+	const useList = (params?: DateFilterParams) =>
 		useQuery<T[]>({
-			queryKey: key,
-			queryFn: api.list,
+			queryKey: params && (params.date_from || params.date_to) ? [...key, params] : key,
+			queryFn: () => api.list(params),
 			// Master data must be refreshed after a user changes the active company.
 			refetchOnMount: 'always'
 		});

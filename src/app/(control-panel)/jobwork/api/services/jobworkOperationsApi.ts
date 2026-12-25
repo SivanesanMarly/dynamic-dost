@@ -32,6 +32,7 @@ export interface CreateAssignmentPayload {
 	job_type: number;
 	assigned_qty: string | number;
 	rate?: string | number | null;
+	assigned_date?: string | null;
 	due_date?: string | null;
 	notes?: string;
 }
@@ -75,6 +76,7 @@ export interface GenerateJobSheetPayload {
 	stage: number;
 	cut_length_inches: string | number;
 	zip_end_type?: ZipEndType;
+	sheet_date?: string | null;
 }
 
 export interface CreateBillPayload {
@@ -87,7 +89,8 @@ export interface CreateBillPayload {
 }
 
 export const jobworkOperationsApi = {
-	dashboard: (): Promise<JobWorkDashboard> => api.get('jobwork/dashboard/').json(),
+	dashboard: (params?: QueryParams): Promise<JobWorkDashboard> =>
+		api.get('jobwork/dashboard/', { searchParams: cleanParams(params) }).json(),
 
 	list: <T>(resource: Resource, params?: QueryParams): Promise<T[]> =>
 		api.get(url(resource), { searchParams: cleanParams(params) }).json(),

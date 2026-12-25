@@ -8,6 +8,7 @@ export interface JobWorkCategory {
 	description?: string;
 	is_active: boolean;
 	type_count?: number;
+	created_at?: string;
 }
 
 export interface JobWorkType {
@@ -22,6 +23,7 @@ export interface JobWorkType {
 	default_rate: Decimal;
 	description?: string;
 	is_active: boolean;
+	created_at?: string;
 }
 
 export interface JobWorker {
@@ -45,6 +47,7 @@ export interface JobWorker {
 	category_names?: string[];
 	remarks?: string;
 	is_active: boolean;
+	created_at?: string;
 }
 
 export interface JobWorkerRate {
@@ -62,6 +65,7 @@ export interface JobWorkerRate {
 	notes?: string;
 	is_active: boolean;
 	is_currently_active?: boolean;
+	created_at?: string;
 }
 
 export interface ItemRollSpec {
@@ -75,6 +79,19 @@ export interface ItemRollSpec {
 	extra_percent: Decimal;
 	remarks?: string;
 	is_active: boolean;
+	created_at?: string;
+}
+
+export interface JobWorkMemberRef {
+	id: number;
+	username: string;
+	name: string;
+	email?: string;
+}
+
+export interface JobWorkCompanyMember extends JobWorkMemberRef {
+	is_superuser?: boolean;
+	roles?: string[];
 }
 
 /* ───────────────────────── Phase 2 ───────────────────────── */
@@ -101,6 +118,7 @@ export interface JobWorkStage {
 	has_job_sheet?: boolean;
 	assignments?: JobWorkAssignment[];
 	job_sheet?: JobWorkJobSheet | null;
+	start_date: string | null;
 	due_date: string | null;
 	notes: string;
 	started_at: string | null;
@@ -138,6 +156,7 @@ export interface JobWorkDeliveryChallanRef {
 export interface JobWorkOrder {
 	id: number;
 	order_number: string;
+	order_date: string;
 	sales_order: number;
 	sales_order_number: string;
 	sales_order_status: string;
@@ -156,6 +175,8 @@ export interface JobWorkOrder {
 	delivery_mode: DeliveryMode;
 	delivery_mode_display: string;
 	due_date: string | null;
+	assigned_members: number[];
+	assigned_members_detail: JobWorkMemberRef[];
 	status: OrderStatus;
 	status_display: string;
 	remarks: string;
@@ -223,6 +244,7 @@ export interface StageInput {
 	category: number;
 	planned_qty?: Decimal | null;
 	uom?: number | null;
+	start_date?: string | null;
 	due_date?: string | null;
 	notes?: string;
 	skip?: boolean;
@@ -235,7 +257,9 @@ export interface CreateJobWorkOrderInput {
 	qty_from_stock: Decimal;
 	qty_for_job_work: Decimal;
 	delivery_mode: DeliveryMode;
+	order_date?: string | null;
 	due_date?: string | null;
+	assigned_members?: number[];
 	remarks?: string;
 	stages: StageInput[];
 }
@@ -308,6 +332,7 @@ export interface JobWorkAssignment {
 	rate: Decimal;
 	estimated_cost: Decimal;
 	status: AssignmentStatus;
+	assigned_date: string;
 	due_date: string | null;
 	notes: string;
 	issues_count: number;
@@ -416,6 +441,7 @@ export interface JobWorkShortage {
 	stage_name: string;
 	worker_id: number;
 	worker_name: string;
+	shortage_date: string;
 	material_name: string;
 	issued_qty: Decimal;
 	used_qty: Decimal;
@@ -452,6 +478,7 @@ export interface JobWorkJobSheet {
 	product_code: string;
 	bom: number | null;
 	bom_code: string | null;
+	sheet_date: string;
 	zip_end_type: ZipEndType;
 	zip_end_type_display: string;
 	margin_inches: Decimal;
@@ -524,6 +551,9 @@ export interface JobWorkBill {
 }
 
 export interface JobWorkDashboard {
+	is_admin_scope?: boolean;
+	date_from?: string | null;
+	date_to?: string | null;
 	orders: {
 		total: number;
 		pending: number;
@@ -556,6 +586,22 @@ export interface JobWorkDashboard {
 		in_progress: number;
 		completed: number;
 		planned_qty: Decimal;
+	}[];
+	daily_trend?: {
+		date: string;
+		orders: number;
+		issues: number;
+		receipts: number;
+		good_qty: number;
+	}[];
+	member_workload?: {
+		member_id: number;
+		username: string;
+		name: string;
+		total_orders: number;
+		pending: number;
+		in_progress: number;
+		completed: number;
 	}[];
 	worker_scorecard: {
 		worker_id: number;

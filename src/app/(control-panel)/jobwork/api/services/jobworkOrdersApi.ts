@@ -1,6 +1,7 @@
 import { api } from '@/utils/api';
 import {
 	CreateJobWorkOrderInput,
+	JobWorkCompanyMember,
 	JobWorkOrder,
 	JobWorkReservation,
 	SalesOrderOption,
@@ -11,13 +12,36 @@ import {
 const ORDERS = 'jobwork/orders/';
 const STAGES = 'jobwork/stages/';
 
+export interface JobWorkOrderListParams {
+	date_from?: string;
+	date_to?: string;
+	due_from?: string;
+	due_to?: string;
+	assigned_member?: number | string;
+	status?: string;
+}
+
 export const jobworkOrdersApi = {
-	list: async (): Promise<JobWorkOrder[]> => {
-		const res = await api.get(`${ORDERS}?page_size=10000`).json<{ results: JobWorkOrder[] }>();
+	list: async (params?: JobWorkOrderListParams): Promise<JobWorkOrder[]> => {
+		const searchParams: Record<string, string> = { page_size: '10000' };
+		if (params?.date_from) searchParams.date_from = params.date_from;
+		if (params?.date_to) searchParams.date_to = params.date_to;
+		if (params?.due_from) searchParams.due_from = params.due_from;
+		if (params?.due_to) searchParams.due_to = params.due_to;
+		if (params?.assigned_member) searchParams.assigned_member = String(params.assigned_member);
+		if (params?.status) searchParams.status = params.status;
+		const res = await api.get(ORDERS, { searchParams }).json<{ results: JobWorkOrder[] }>();
 		return res.results;
 	},
 
 	get: (id: number): Promise<JobWorkOrder> => api.get(`${ORDERS}${id}/`).json(),
+
+	/** Super admin / company admin: list active company users eligible for job work allocation. */
+	companyMembers: (): Promise<JobWorkCompanyMember[]> => api.get('jobwork/members/').json(),
+
+	/** Super admin / company admin: allocate a Job Work Order to specific team members. */
+	allocateMembers: (id: number, member_ids: number[]): Promise<JobWorkOrder> =>
+		api.post(`${ORDERS}${id}/allocate-members/`, { json: { member_ids } }).json(),
 
 	/** Request -> response: send the sales order (and optionally warehouses), get stock of every line. */
 	stockCheck: (salesOrderId: number, warehouseIds: number[] = []): Promise<StockCheckResult> => {
@@ -44,7 +68,13 @@ export const jobworkOrdersApi = {
 	/* stage actions – each returns the whole updated order */
 	updateStage: (
 		stageId: number,
-		data: { planned_qty?: string | number | null; uom?: number | null; due_date?: string | null; notes?: string }
+		data: {
+			planned_qty?: string | number | null;
+			uom?: number | null;
+			start_date?: string | null;
+			due_date?: string | null;
+			notes?: string;
+		}
 	): Promise<JobWorkOrder> => api.patch(`${STAGES}${stageId}/`, { json: data }).json(),
 
 	confirmStage: (

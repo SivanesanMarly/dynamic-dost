@@ -29,6 +29,8 @@ import {
 	useRemoveJobWorkerRate,
 	useRemoveJobWorkType
 } from '../../api/hooks/useJobWork';
+import { DateRangeFilterBar, DateRangeValue } from '../ui/DateRangeFilterBar';
+import { fmtDate } from '../ui/format';
 import { getErrorMessage } from '../../api/services/jobworkApi';
 import { ItemRollSpec, JobWorkCategory, JobWorker, JobWorkerRate, JobWorkType } from '../../api/types';
 
@@ -78,8 +80,8 @@ const fmt = (v: string | number | null | undefined, digits = 2) =>
 		: Number(v).toLocaleString('en-IN', { maximumFractionDigits: digits });
 
 /* ───────────────────────── Tab: Workers ───────────────────────── */
-function WorkersTab({ can }: { can: Perm }) {
-	const { data = [], isLoading, error } = useJobWorkers();
+function WorkersTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }) {
+	const { data = [], isLoading, error } = useJobWorkers(dateRange);
 	const errorMessage = useErrorMessage(error);
 	const remove = useRemoveJobWorker();
 	const [edit, setEdit] = useState<JobWorker | null>(null);
@@ -116,6 +118,7 @@ function WorkersTab({ can }: { can: Perm }) {
 				</Box>
 			)
 		},
+		{ header: 'Added On', render: (r) => fmtDate(r.created_at) },
 		{ header: 'Status', render: (r) => <StatusChip active={r.is_active} /> }
 	];
 
@@ -154,8 +157,8 @@ function WorkersTab({ can }: { can: Perm }) {
 }
 
 /* ───────────────────────── Tab: Categories ───────────────────────── */
-function CategoriesTab({ can }: { can: Perm }) {
-	const { data = [], isLoading, error } = useJobWorkCategories();
+function CategoriesTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }) {
+	const { data = [], isLoading, error } = useJobWorkCategories(dateRange);
 	const errorMessage = useErrorMessage(error);
 	const remove = useRemoveJobWorkCategory();
 	const [edit, setEdit] = useState<JobWorkCategory | null>(null);
@@ -183,6 +186,7 @@ function CategoriesTab({ can }: { can: Perm }) {
 		},
 		{ header: 'Code', render: (r) => r.code },
 		{ header: 'Types', render: (r) => r.type_count ?? 0, align: 'right' },
+		{ header: 'Added On', render: (r) => fmtDate(r.created_at) },
 		{ header: 'Status', render: (r) => <StatusChip active={r.is_active} /> }
 	];
 
@@ -218,8 +222,8 @@ function CategoriesTab({ can }: { can: Perm }) {
 }
 
 /* ───────────────────────── Tab: Types ───────────────────────── */
-function TypesTab({ can }: { can: Perm }) {
-	const { data = [], isLoading, error } = useJobWorkTypes();
+function TypesTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }) {
+	const { data = [], isLoading, error } = useJobWorkTypes(dateRange);
 	const errorMessage = useErrorMessage(error);
 	const remove = useRemoveJobWorkType();
 	const [edit, setEdit] = useState<JobWorkType | null>(null);
@@ -239,6 +243,7 @@ function TypesTab({ can }: { can: Perm }) {
 		{ header: 'Code', render: (r) => r.code },
 		{ header: 'Unit', render: (r) => r.uom_code },
 		{ header: 'Default rate', render: (r) => fmt(r.default_rate, 4), align: 'right' },
+		{ header: 'Added On', render: (r) => fmtDate(r.created_at) },
 		{ header: 'Status', render: (r) => <StatusChip active={r.is_active} /> }
 	];
 
@@ -275,8 +280,8 @@ function TypesTab({ can }: { can: Perm }) {
 }
 
 /* ───────────────────────── Tab: Worker rates ───────────────────────── */
-function RatesTab({ can }: { can: Perm }) {
-	const { data = [], isLoading, error } = useJobWorkerRates();
+function RatesTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }) {
+	const { data = [], isLoading, error } = useJobWorkerRates(dateRange);
 	const errorMessage = useErrorMessage(error);
 	const remove = useRemoveJobWorkerRate();
 	const [edit, setEdit] = useState<JobWorkerRate | null>(null);
@@ -306,8 +311,8 @@ function RatesTab({ can }: { can: Perm }) {
 			render: (r) => `₹ ${fmt(r.rate, 4)}${r.uom_code ? ` / ${r.uom_code}` : ''}`,
 			align: 'right'
 		},
-		{ header: 'From', render: (r) => r.effective_date },
-		{ header: 'Till', render: (r) => r.expiry_date || 'Open' },
+		{ header: 'From', render: (r) => fmtDate(r.effective_date) },
+		{ header: 'Till', render: (r) => (r.expiry_date ? fmtDate(r.expiry_date) : 'Open') },
 		{ header: 'Status', render: (r) => <StatusChip active={!!r.is_currently_active} /> }
 	];
 
@@ -344,8 +349,8 @@ function RatesTab({ can }: { can: Perm }) {
 }
 
 /* ───────────────────────── Tab: Item roll specs ───────────────────────── */
-function RollSpecsTab({ can }: { can: Perm }) {
-	const { data = [], isLoading, error } = useItemRollSpecs();
+function RollSpecsTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }) {
+	const { data = [], isLoading, error } = useItemRollSpecs(dateRange);
 	const errorMessage = useErrorMessage(error);
 	const remove = useRemoveItemRollSpec();
 	const [edit, setEdit] = useState<ItemRollSpec | null>(null);
@@ -365,6 +370,7 @@ function RollSpecsTab({ can }: { can: Perm }) {
 		{ header: 'Open-end margin', render: (r) => `${fmt(r.open_end_margin_inches)} in`, align: 'right' },
 		{ header: 'Close-end margin', render: (r) => `${fmt(r.close_end_margin_inches)} in`, align: 'right' },
 		{ header: 'Extra rolls', render: (r) => `${fmt(r.extra_percent)} %`, align: 'right' },
+		{ header: 'Added On', render: (r) => fmtDate(r.created_at) },
 		{ header: 'Status', render: (r) => <StatusChip active={r.is_active} /> }
 	];
 
@@ -421,6 +427,7 @@ function JobWorkMastersView() {
 	const isPhone = useThemeMediaQuery((theme) => theme.breakpoints.down('md'));
 	const perms = useJobWorkPerms();
 	const [tab, setTab] = useState(0);
+	const [dateRange, setDateRange] = useState<DateRangeValue>({ date_from: '', date_to: '' });
 
 	const can: Perm = { create: perms.masterCreate, edit: perms.masterEdit, delete: perms.masterDelete };
 
@@ -454,11 +461,18 @@ function JobWorkMastersView() {
 						))}
 					</Tabs>
 
-					{tab === 0 && <WorkersTab can={can} />}
-					{tab === 1 && <CategoriesTab can={can} />}
-					{tab === 2 && <TypesTab can={can} />}
-					{tab === 3 && <RatesTab can={can} />}
-					{tab === 4 && <RollSpecsTab can={can} />}
+					<DateRangeFilterBar
+						compact
+						label={tab === 3 ? 'Effective Date Filter' : 'Created Date Filter'}
+						value={dateRange}
+						onChange={setDateRange}
+					/>
+
+					{tab === 0 && <WorkersTab can={can} dateRange={dateRange} />}
+					{tab === 1 && <CategoriesTab can={can} dateRange={dateRange} />}
+					{tab === 2 && <TypesTab can={can} dateRange={dateRange} />}
+					{tab === 3 && <RatesTab can={can} dateRange={dateRange} />}
+					{tab === 4 && <RollSpecsTab can={can} dateRange={dateRange} />}
 				</Box>
 			}
 			scroll={isPhone ? 'page' : 'content'}

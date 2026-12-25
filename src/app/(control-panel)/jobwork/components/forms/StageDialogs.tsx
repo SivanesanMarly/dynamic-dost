@@ -131,11 +131,12 @@ export function SkipStageDialog({ open, stage, onClose }: Base) {
 	);
 }
 
-/* ───────────── Edit stage (quantity + unit) ───────────── */
+/* ───────────── Edit stage (quantity + unit + dates) ───────────── */
 export function EditStageDialog({ open, stage, onClose }: Base) {
 	const { data: uoms = [] } = useUoms();
 	const [qty, setQty] = useState('');
 	const [uom, setUom] = useState<number | null>(null);
+	const [startDate, setStartDate] = useState('');
 	const [dueDate, setDueDate] = useState('');
 	const [notes, setNotes] = useState('');
 	const { mutateAsync, isPending } = useUpdateStage();
@@ -144,6 +145,7 @@ export function EditStageDialog({ open, stage, onClose }: Base) {
 		if (open && stage) {
 			setQty(stage.planned_qty === null ? '' : String(Number(stage.planned_qty)));
 			setUom(stage.uom);
+			setStartDate(stage.start_date ?? '');
 			setDueDate(stage.due_date ?? '');
 			setNotes(stage.notes ?? '');
 		}
@@ -155,7 +157,13 @@ export function EditStageDialog({ open, stage, onClose }: Base) {
 		try {
 			await mutateAsync({
 				stageId: stage.id,
-				data: { planned_qty: qty === '' ? null : qty, uom, due_date: dueDate || null, notes }
+				data: {
+					planned_qty: qty === '' ? null : qty,
+					uom,
+					start_date: startDate || null,
+					due_date: dueDate || null,
+					notes
+				}
 			});
 			enqueueSnackbar('Stage updated', { variant: 'success' });
 			onClose();
@@ -193,13 +201,22 @@ export function EditStageDialog({ open, stage, onClose }: Base) {
 					/>
 				)}
 			/>
-			<TextField
-				label="Due date"
-				type="date"
-				value={dueDate}
-				onChange={(e) => setDueDate(e.target.value)}
-				slotProps={{ inputLabel: { shrink: true } }}
-			/>
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<TextField
+					label="Start date"
+					type="date"
+					value={startDate}
+					onChange={(e) => setStartDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+				<TextField
+					label="Due date"
+					type="date"
+					value={dueDate}
+					onChange={(e) => setDueDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+			</div>
 			<TextField
 				label="Notes"
 				value={notes}

@@ -4,6 +4,7 @@ import { lazy } from 'react';
 import { FuseRouteItemType } from '@fuse/utils/FuseUtils';
 import { Navigate, Outlet } from 'react-router';
 
+const JobWorkOverviewView = lazy(() => import('./components/views/JobWorkOverviewView'));
 const JobWorkMastersView = lazy(() => import('./components/views/JobWorkMastersView'));
 const JobWorkOrdersView = lazy(() => import('./components/views/JobWorkOrdersView'));
 const JobWorkOrderCreateView = lazy(() => import('./components/views/JobWorkOrderCreateView'));
@@ -20,7 +21,11 @@ const route: FuseRouteItemType = {
 	children: [
 		{
 			path: '',
-			element: <Navigate to="orders" />
+			element: <Navigate to="overview" />
+		},
+		{
+			path: 'overview',
+			element: <JobWorkOverviewView />
 		},
 		{
 			path: 'masters',

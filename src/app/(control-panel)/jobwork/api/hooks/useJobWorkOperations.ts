@@ -15,10 +15,10 @@ function useInvalidate() {
 	return () => qc.invalidateQueries({ queryKey: ['jobwork'] });
 }
 
-export const useJobWorkDashboard = () =>
+export const useJobWorkDashboard = (params?: Params) =>
 	useQuery({
-		queryKey: ['jobwork', 'dashboard'],
-		queryFn: api.dashboard
+		queryKey: ['jobwork', 'dashboard', params ?? {}],
+		queryFn: () => api.dashboard(params)
 	});
 
 export const useJobWorkAssignments = (params?: Params) =>

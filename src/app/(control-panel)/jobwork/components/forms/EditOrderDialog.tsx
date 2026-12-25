@@ -12,6 +12,7 @@ function EditOrderDialog({ open, order, onClose }: Props) {
 	const [fromStock, setFromStock] = useState('');
 	const [forJob, setForJob] = useState('');
 	const [mode, setMode] = useState<DeliveryMode>('partial');
+	const [orderDate, setOrderDate] = useState('');
 	const [dueDate, setDueDate] = useState('');
 	const [remarks, setRemarks] = useState('');
 	const { mutateAsync, isPending } = useUpdateJobWorkOrder();
@@ -23,6 +24,7 @@ function EditOrderDialog({ open, order, onClose }: Props) {
 			setFromStock(String(Number(order.qty_from_stock)));
 			setForJob(String(Number(order.qty_for_job_work)));
 			setMode(order.delivery_mode);
+			setOrderDate(order.order_date ?? '');
 			setDueDate(order.due_date ?? '');
 			setRemarks(order.remarks ?? '');
 		}
@@ -35,6 +37,7 @@ function EditOrderDialog({ open, order, onClose }: Props) {
 				data: {
 					...(started ? {} : { qty_from_stock: fromStock || 0, qty_for_job_work: forJob }),
 					delivery_mode: mode,
+					...(orderDate ? { order_date: orderDate } : {}),
 					due_date: dueDate || null,
 					remarks
 				}
@@ -86,13 +89,22 @@ function EditOrderDialog({ open, order, onClose }: Props) {
 					label="Deliver everything together after job work"
 				/>
 			</RadioGroup>
-			<TextField
-				label="Due date"
-				type="date"
-				value={dueDate}
-				onChange={(e) => setDueDate(e.target.value)}
-				slotProps={{ inputLabel: { shrink: true } }}
-			/>
+			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<TextField
+					label="Order date"
+					type="date"
+					value={orderDate}
+					onChange={(e) => setOrderDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+				<TextField
+					label="Due date"
+					type="date"
+					value={dueDate}
+					onChange={(e) => setDueDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+			</div>
 			<TextField
 				label="Remarks"
 				multiline
