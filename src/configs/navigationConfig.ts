@@ -431,6 +431,7 @@ const navigationConfig: FuseNavItemType[] = [
 		title: 'Job Work',
 		type: 'collapse',
 		icon: 'lucide:hammer',
+		url: '/apps/jobwork/overview',
 		auth: ['admin', 'perm:jobwork.view'],
 		children: [
 			{
