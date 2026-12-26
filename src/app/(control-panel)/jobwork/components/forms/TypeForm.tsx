@@ -35,6 +35,8 @@ function TypeForm({ open, initial, onClose }: Props) {
 	} = useUoms();
 	const { mutateAsync, isPending } = useSaveJobWorkType();
 
+	const initialId = initial?.id ?? null;
+
 	useEffect(() => {
 		if (open) {
 			setForm(initial ?? EMPTY);
@@ -43,7 +45,8 @@ function TypeForm({ open, initial, onClose }: Props) {
 			refetchCategories();
 			refetchUoms();
 		}
-	}, [open, initial, refetchCategories, refetchUoms]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, initialId]);
 
 	const set = <K extends keyof JobWorkType>(k: K, v: JobWorkType[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -83,9 +86,9 @@ function TypeForm({ open, initial, onClose }: Props) {
 			<Autocomplete
 				options={categories.filter((c) => c.is_active || c.id === form.category)}
 				loading={categoriesLoading}
-				disablePortal
 				noOptionsText={categoriesError ? 'Could not load categories — check Job Work permission' : 'No categories found — run Job Work setup first'}
 				getOptionLabel={(o) => `${o.sequence}. ${o.name}`}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={categories.find((c) => c.id === form.category) ?? null}
 				onChange={(_, v) => set('category', v?.id ?? 0)}
 				renderInput={(p) => (
@@ -117,9 +120,9 @@ function TypeForm({ open, initial, onClose }: Props) {
 			<Autocomplete
 				options={uoms}
 				loading={uomsLoading}
-				disablePortal
 				noOptionsText={uomsError ? 'Could not load units — check Products permission' : 'No units of measure found'}
 				getOptionLabel={(o) => `${o.name} (${o.code})`}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={uoms.find((u) => u.id === form.uom) ?? null}
 				onChange={(_, v) => set('uom', v?.id ?? 0)}
 				renderInput={(p) => (

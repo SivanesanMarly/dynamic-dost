@@ -29,6 +29,8 @@ function RollSpecForm({ open, initial, onClose }: Props) {
 	} = useProducts();
 	const { mutateAsync, isPending } = useSaveItemRollSpec();
 
+	const initialId = initial?.id ?? null;
+
 	useEffect(() => {
 		if (open) {
 			setForm(initial ?? EMPTY);
@@ -36,7 +38,8 @@ function RollSpecForm({ open, initial, onClose }: Props) {
 			// items and the selected company's items are immediately available.
 			refetchProducts();
 		}
-	}, [open, initial, refetchProducts]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, initialId]);
 
 	const set = <K extends keyof ItemRollSpec>(k: K, v: ItemRollSpec[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -82,9 +85,9 @@ function RollSpecForm({ open, initial, onClose }: Props) {
 			<Autocomplete
 				options={products}
 				loading={productsLoading}
-				disablePortal
 				noOptionsText={productsError ? 'Could not load items — check Products permission' : 'No items found'}
 				getOptionLabel={(o) => `${o.product_code} · ${o.name}`}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={products.find((p) => p.id === form.product) ?? null}
 				onChange={(_, v) => set('product', v?.id ?? 0)}
 				disabled={!!form.id}

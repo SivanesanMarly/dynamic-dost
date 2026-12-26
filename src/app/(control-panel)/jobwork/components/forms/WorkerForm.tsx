@@ -38,6 +38,8 @@ function WorkerForm({ open, initial, onClose }: Props) {
 	} = useJobWorkCategories();
 	const { mutateAsync, isPending } = useSaveJobWorker();
 
+	const initialId = initial?.id ?? null;
+
 	useEffect(() => {
 		if (open) {
 			setForm(initial ?? EMPTY);
@@ -45,7 +47,8 @@ function WorkerForm({ open, initial, onClose }: Props) {
 			// user may have just changed company. Always refresh on opening.
 			refetchCategories();
 		}
-	}, [open, initial, refetchCategories]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, initialId]);
 
 	const set = <K extends keyof JobWorker>(k: K, v: JobWorker[K]) => setForm((f) => ({ ...f, [k]: v }));
 	const text = (k: keyof JobWorker) => ({
@@ -118,10 +121,10 @@ function WorkerForm({ open, initial, onClose }: Props) {
 			<Autocomplete
 				multiple
 				options={categories}
-				disablePortal
 				loading={categoriesLoading}
 				noOptionsText={categoriesError ? 'Could not load categories — check Job Work permission' : 'No categories found — run Job Work setup first'}
 				getOptionLabel={(o) => o.name}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={categories.filter((c) => form.categories.includes(c.id!))}
 				onChange={(_, v) =>
 					set(

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
 	Alert,
 	Autocomplete,
@@ -33,12 +33,20 @@ export function AllocateMembersDialog({
 	const { data: members = [], isLoading } = useJobWorkCompanyMembers(open);
 	const allocate = useAllocateOrderMembers();
 	const [selected, setSelected] = useState<JobWorkCompanyMember[]>([]);
+	const initializedKeyRef = useRef<string | null>(null);
 
 	useEffect(() => {
-		if (!open || !order) return;
+		if (!open || !order) {
+			initializedKeyRef.current = null;
+			return;
+		}
+		if (isLoading) return;
+		const key = `${order.id}`;
+		if (initializedKeyRef.current === key) return;
 		const ids = new Set(order.assigned_members ?? []);
 		setSelected(members.filter((m) => ids.has(m.id)));
-	}, [open, order, members]);
+		initializedKeyRef.current = key;
+	}, [open, order, members, isLoading]);
 
 	const handleSave = async () => {
 		if (!order) return;

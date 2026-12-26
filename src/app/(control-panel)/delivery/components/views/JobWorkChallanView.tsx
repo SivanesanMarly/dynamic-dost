@@ -602,6 +602,7 @@ export default function JobWorkChallanView() {
 								sx={{ minWidth: 300, flex: 1 }}
 								options={jobWorkOrders.filter(o => o.status !== 'cancelled')}
 								getOptionLabel={o => `${o.order_number} · ${o.product_name} (${o.customer_name})`}
+								isOptionEqualToValue={(a, b) => a.id === b.id}
 								value={jobWorkOrders.find(o => o.id === Number(form.job_work_order)) ?? null}
 								onChange={(_, v) => setForm(f => ({ ...f, job_work_order: v?.id ?? '' }))}
 								renderInput={p => <TextField {...p} label="Linked Job Work Order (optional)" />}
@@ -651,8 +652,9 @@ export default function JobWorkChallanView() {
 						{form.items.map(item => (
 							<Paper key={item._key} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
 								<Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
-									<Autocomplete disablePortal size="small" sx={{ minWidth: 280 }} options={products ?? []}
+									<Autocomplete size="small" sx={{ minWidth: 280 }} options={products ?? []}
 										getOptionLabel={(p: Product) => `[${p.id}] ${p.product_code} – ${p.name}`}
+										isOptionEqualToValue={(a: Product, b: Product) => a.id === b.id}
 										value={(products ?? []).find((p: Product) => p.id === item.product) ?? null}
 										onChange={(_, p) => updateItem(item._key, 'product', (p as Product)?.id ?? 0)}
 										renderInput={(params) => <TextField {...params} label="Product *" required />} />

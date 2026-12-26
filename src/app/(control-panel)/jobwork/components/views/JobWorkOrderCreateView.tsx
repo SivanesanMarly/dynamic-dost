@@ -39,7 +39,8 @@ function JobWorkOrderCreateView() {
 	const perms = useJobWorkPerms();
 
 	const { data: salesOrders = [], isLoading: loadingSO } = useSalesOrderOptions();
-	const { data: warehouses = [] } = useWarehousesMinimal();
+	const { data: rawWarehouses = [], isLoading: loadingWh } = useWarehousesMinimal();
+	const warehouses = Array.isArray(rawWarehouses) ? (rawWarehouses as WarehouseOption[]) : [];
 
 	const [soId, setSoId] = useState<number | null>(params.get('salesOrder') ? Number(params.get('salesOrder')) : null);
 	const [selectedWh, setSelectedWh] = useState<WarehouseOption[]>([]);
@@ -62,7 +63,7 @@ function JobWorkOrderCreateView() {
 	return (
 		<PageShell
 			title="New Job Work Order"
-			subtitle="Check stock for each order line, then decide how much goes to job work"
+			subtitle="Step 1: Pick an approved Sales Order → Step 2: Check stock & click Create Job Work"
 			icon="lucide:clipboard-plus"
 			actions={
 				<Button
@@ -70,6 +71,7 @@ function JobWorkOrderCreateView() {
 					color="inherit"
 					component={Link}
 					to="/apps/jobwork/orders"
+					sx={{ textTransform: 'none' }}
 				>
 					Back to job work orders
 				</Button>
@@ -80,27 +82,39 @@ function JobWorkOrderCreateView() {
 				variant="outlined"
 				sx={{ p: 2, borderRadius: 3 }}
 			>
+				<Typography
+					variant="subtitle2"
+					sx={{ fontWeight: 700, mb: 1.5 }}
+				>
+					Step 1 — Select Approved Sales Order & Warehouses
+				</Typography>
 				<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 					<Autocomplete
 						options={salesOrders}
 						loading={loadingSO}
+						noOptionsText="No approved sales orders found — approve a Sales Order first"
 						getOptionLabel={(o) =>
 							`${o.order_number} · ${o.customer_name}${o.customer_po_ref ? ` · PO ${o.customer_po_ref}` : ''}`
 						}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
 						value={soValue}
 						onChange={(_, v) => setSoId(v?.id ?? null)}
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label="Sales order (approved)"
-								helperText="Only approved / processing orders are listed"
+								label="Sales order (approved) *"
+								placeholder="Search by SO number, customer, or PO..."
+								helperText="Only approved / processing sales orders are listed"
 							/>
 						)}
 					/>
 					<Autocomplete
 						multiple
-						options={warehouses as WarehouseOption[]}
+						options={warehouses}
+						loading={loadingWh}
+						noOptionsText="No active warehouses found"
 						getOptionLabel={(o) => `${o.code} · ${o.name}`}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
 						value={selectedWh}
 						onChange={(_, v) => setSelectedWh(v)}
 						renderTags={(value, getTagProps) =>
@@ -119,16 +133,39 @@ function JobWorkOrderCreateView() {
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label="Warehouses"
+								label="Warehouses (optional filter)"
 								placeholder={selectedWh.length ? '' : 'All warehouses'}
-								helperText="Stock of every warehouse is shown. Pick some to count only their stock as available."
+								helperText="Leave empty to check stock across all warehouses, or pick specific warehouses."
 							/>
 						)}
 					/>
 				</div>
 			</Paper>
 
-			{!soId && <Alert severity="info">Choose a sales order to see the stock of its items.</Alert>}
+			{!soId && !loadingSO && salesOrders.length === 0 && (
+				<Alert
+					severity="warning"
+					action={
+						<Button
+							size="small"
+							color="inherit"
+							component={Link}
+							to="/apps/sales/orders"
+							sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+						>
+							Go to Sales Orders
+						</Button>
+					}
+				>
+					No approved Sales Orders are available yet. Create and approve a Sales Order first, then come back
+					here to create a Job Work Order.
+				</Alert>
+			)}
+			{!soId && (loadingSO || salesOrders.length > 0) && (
+				<Alert severity="info">
+					Select an approved Sales Order above to check available stock and plan Job Work stages.
+				</Alert>
+			)}
 			{soId && isFetching && !check && (
 				<Box sx={{ textAlign: 'center', py: 4 }}>
 					<CircularProgress size={28} />

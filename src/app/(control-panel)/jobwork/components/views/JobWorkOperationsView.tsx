@@ -38,6 +38,7 @@ import {
 	CreateBillDialog,
 	IssueMaterialDialog,
 	PayBillDialog,
+	QuickAssignWorkerDialog,
 	ReasonActionDialog,
 	ReceiveMaterialDialog
 } from '../forms/OperationDialogs';
@@ -93,6 +94,7 @@ export default function JobWorkOperationsView() {
 		}
 	}, [tabParam]);
 
+	const [quickAssignOpen, setQuickAssignOpen] = useState(false);
 	const [issueTarget, setIssueTarget] = useState<JobWorkAssignment | null>(null);
 	const [receiveTarget, setReceiveTarget] = useState<JobWorkAssignment | null>(null);
 	const [cancelAssignTarget, setCancelAssignTarget] = useState<JobWorkAssignment | null>(null);
@@ -381,13 +383,24 @@ export default function JobWorkOperationsView() {
 						Export CSV
 					</Button>
 					{perms.editOrder && (
-						<GradientButton
-							accent={jobworkAccent}
-							onClick={() => setCreateBillOpen(true)}
-							startIcon={<FuseSvgIcon size={15}>lucide:receipt</FuseSvgIcon>}
-						>
-							Create Worker Bill
-						</GradientButton>
+						<>
+							<Button
+								variant="contained"
+								color="primary"
+								onClick={() => setQuickAssignOpen(true)}
+								startIcon={<FuseSvgIcon size={15}>lucide:user-plus</FuseSvgIcon>}
+								sx={{ textTransform: 'none', borderRadius: 2, fontWeight: 600 }}
+							>
+								Assign Worker
+							</Button>
+							<GradientButton
+								accent={jobworkAccent}
+								onClick={() => setCreateBillOpen(true)}
+								startIcon={<FuseSvgIcon size={15}>lucide:receipt</FuseSvgIcon>}
+							>
+								Create Worker Bill
+							</GradientButton>
+						</>
 					)}
 				</Stack>
 			}
@@ -408,6 +421,62 @@ export default function JobWorkOperationsView() {
 					Filtered to Job Work Order #{orderFilter}.
 				</Alert>
 			)}
+
+			{/* Quick visual workflow guide linking each step to its exact tab */}
+			<Paper
+				variant="outlined"
+				sx={{ px: 2, py: 1.25, borderRadius: 3 }}
+			>
+				<Stack
+					direction="row"
+					spacing={0.75}
+					alignItems="center"
+					flexWrap="wrap"
+					useFlexGap
+				>
+					<Typography
+						variant="caption"
+						color="text.secondary"
+						sx={{ fontWeight: 700, mr: 0.5 }}
+					>
+						Workflow:
+					</Typography>
+					{[
+						{ label: '1. Assign Worker', tabIdx: 0 },
+						{ label: '2. Issue Material DC', tabIdx: 1 },
+						{ label: '3. Receive Output DC', tabIdx: 2 },
+						{ label: '4. Cutting Sheets', tabIdx: 3 },
+						{ label: '5. Shortages', tabIdx: 4 },
+						{ label: '6. Worker Bills', tabIdx: 5 },
+						{ label: '7. Scorecard', tabIdx: 6 }
+					].map((step, i, arr) => (
+						<Stack
+							key={step.tabIdx}
+							direction="row"
+							spacing={0.5}
+							alignItems="center"
+						>
+							<Chip
+								size="small"
+								clickable
+								label={step.label}
+								color={tab === step.tabIdx ? 'primary' : 'default'}
+								variant={tab === step.tabIdx ? 'filled' : 'outlined'}
+								onClick={() => handleTabChange(step.tabIdx)}
+								sx={{ height: 24, fontSize: 11.5, fontWeight: tab === step.tabIdx ? 700 : 500 }}
+							/>
+							{i < arr.length - 1 && (
+								<Typography
+									variant="caption"
+									color="text.disabled"
+								>
+									→
+								</Typography>
+							)}
+						</Stack>
+					))}
+				</Stack>
+			</Paper>
 
 			<DateRangeFilterBar
 				label={TAB_DATE_LABELS[tab]}
@@ -715,20 +784,21 @@ export default function JobWorkOperationsView() {
 															>
 																<Button
 																	size="small"
-																	variant="outlined"
+																	variant={a.issues_count > 0 ? 'outlined' : 'contained'}
+																	color="primary"
 																	onClick={() => setIssueTarget(a)}
 																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
 																>
-																	Issue
+																	{a.issues_count > 0 ? 'Issue' : '1. Issue'}
 																</Button>
 																<Button
 																	size="small"
-																	variant="contained"
+																	variant={a.issues_count > 0 ? 'contained' : 'outlined'}
 																	color="info"
 																	onClick={() => setReceiveTarget(a)}
 																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
 																>
-																	Receive
+																	{a.issues_count > 0 ? 'Receive' : '2. Receive'}
 																</Button>
 																{a.status === 'open' &&
 																	a.issues_count === 0 &&
@@ -1529,6 +1599,11 @@ export default function JobWorkOperationsView() {
 			</Paper>
 
 			{/* Dialogs */}
+			<QuickAssignWorkerDialog
+				open={quickAssignOpen}
+				initialOrderId={orderFilter ? Number(orderFilter) : null}
+				onClose={() => setQuickAssignOpen(false)}
+			/>
 			<IssueMaterialDialog
 				open={!!issueTarget}
 				assignment={issueTarget}
