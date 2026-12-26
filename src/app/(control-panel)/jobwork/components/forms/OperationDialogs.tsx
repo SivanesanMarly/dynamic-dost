@@ -22,8 +22,10 @@ import {
 } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 import Link from '@fuse/core/Link';
+import { useQuery } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { useNavigate } from 'react-router';
+import { bomApi } from '@/app/(control-panel)/bom/api/services/bomApi';
 import { useWarehousesMinimal, useWarehouseStockSummary } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
 import { useProducts } from '@/app/(control-panel)/products/api/hooks/useProducts';
 import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
@@ -767,6 +769,18 @@ export function IssueMaterialDialog({
 		refetch: refetchWhStock
 	} = useWarehouseStockSummary(open ? warehouseId : null);
 
+	// Fetch the active BOM for THIS specific assignment row's product so only its raw materials appear
+	const { data: bomPage, isLoading: bomLoading } = useQuery({
+		queryKey: ['jobwork', 'issue-bom', assignment?.product_id ?? 0],
+		queryFn: () => bomApi.getBOMsList({ item: assignment!.product_id, is_active: true, page_size: 5 }),
+		enabled: open && !!assignment?.product_id
+	});
+
+	const activeBom = useMemo(() => {
+		const list = bomPage?.results ?? [];
+		return list.find((b) => b.is_active) ?? list[0] ?? null;
+	}, [bomPage]);
+
 	const inStockRows = useMemo(
 		() => (Array.isArray(rawWhStock) ? rawWhStock.filter((s) => Number(s.quantity) > 0) : []),
 		[rawWhStock]
@@ -806,13 +820,35 @@ export function IssueMaterialDialog({
 		return map;
 	}, [inStockRows, uoms]);
 
-	// Strictly show ONLY materials that actually have available stock (> 0) in the selected warehouse
+	// IDs belonging specifically to THIS row: its Cutting Job Sheet lines, its active BOM raw materials, and its own WIP item
+	const rowSpecificProductIds = useMemo(() => {
+		const ids = new Set<number>();
+		for (const l of jobSheet?.lines ?? []) {
+			if (l.product) ids.add(l.product);
+		}
+		for (const bi of activeBom?.bom_items ?? []) {
+			if (bi.raw_material) ids.add(bi.raw_material);
+		}
+		if (assignment?.product_id) {
+			ids.add(assignment.product_id);
+		}
+		return ids;
+	}, [jobSheet, activeBom, assignment?.product_id]);
+
+	// Strictly show ONLY THIS row's materials that are currently in stock in the selected warehouse
 	const materialOptions = useMemo(() => {
 		if (!warehouseId) return [];
-		return products.filter((p) => stockByProduct.has(p.id));
-	}, [products, warehouseId, stockByProduct]);
+		const inStock = products.filter((p) => stockByProduct.has(p.id));
+		if (rowSpecificProductIds.size === 0) return inStock;
+		const rowMatched = inStock.filter((p) => rowSpecificProductIds.has(p.id));
+		// If this row's BOM/WIP items exist in stock in this warehouse, restrict strictly to them;
+		// only if the product has no BOM at all AND isn't stocked here, fall back to warehouse stock.
+		const hasBomOrSheet = (jobSheet?.lines?.length ?? 0) > 0 || (activeBom?.bom_items?.length ?? 0) > 0;
+		return hasBomOrSheet ? rowMatched : rowMatched.length > 0 ? rowMatched : inStock;
+	}, [products, warehouseId, stockByProduct, rowSpecificProductIds, jobSheet, activeBom]);
 
 	const assignmentId = assignment?.id ?? null;
+	const autoFilledKeyRef = useRef<string | null>(null);
 
 	useEffect(() => {
 		if (open && assignment) {
@@ -827,9 +863,12 @@ export function IssueMaterialDialog({
 			setRemarks('');
 			setLines([{ ...EMPTY_ISSUE_LINE }]);
 			setFormError(null);
+			autoFilledKeyRef.current = null;
 			refetchWarehouses();
 			refetchProducts();
 			refetchUoms();
+		} else if (!open) {
+			autoFilledKeyRef.current = null;
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open, assignmentId]);
@@ -849,28 +888,71 @@ export function IssueMaterialDialog({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open, warehouseId]);
 
-	// When switching warehouses, automatically clear any line whose product has no stock in the new warehouse
+	// Auto-populate ONLY this particular row's exact in-stock BOM / Job Sheet / WIP items when opened or warehouse changes
 	useEffect(() => {
-		if (!open || !warehouseId || stockLoading) return;
-		setLines((prev) => {
-			let changed = false;
-			const next = prev.map((l) => {
-				if (!l.product) return l;
+		if (!open || !assignment || !warehouseId || stockLoading || bomLoading) return;
+		const fillKey = `${assignment.id}:${warehouseId}:${activeBom?.id ?? 0}:${jobSheet?.id ?? 0}`;
+		if (autoFilledKeyRef.current === fillKey) return;
+
+		const assignedQty = Number(assignment.assigned_qty || 0);
+		const prefilled: IssueLineForm[] = [];
+
+		// 1. Prefer Cutting Job Sheet lines for this stage if stocked in selected warehouse
+		if (jobSheet && jobSheet.lines.length > 0) {
+			for (const l of jobSheet.lines) {
 				const stocked = stockByProduct.get(l.product);
-				if (!stocked) {
-					changed = true;
-					return { ...EMPTY_ISSUE_LINE };
-				}
-				const validUoms = stockedUomsByProduct.get(l.product) ?? [];
-				if (l.uom && !validUoms.some((u) => u.id === l.uom)) {
-					changed = true;
-					return { ...l, uom: stocked.uom };
-				}
-				return l;
-			});
-			return changed ? next : prev;
-		});
-	}, [open, warehouseId, stockLoading, stockByProduct, stockedUomsByProduct]);
+				if (!stocked) continue;
+				const req = Number(l.required_qty || 0);
+				const safeQty = req > 0 ? Math.min(req, stocked.qty) : stocked.qty;
+				prefilled.push({
+					product: l.product,
+					uom: stocked.uom,
+					qty: String(Number(safeQty.toFixed(4))),
+					rolls_issued: '0',
+					pullers_issued: '0',
+					deduction_rate: '0'
+				});
+			}
+		}
+
+		// 2. Otherwise pre-fill from THIS row's active BOM raw materials stocked in selected warehouse
+		if (prefilled.length === 0 && activeBom && activeBom.bom_items.length > 0) {
+			for (const bi of activeBom.bom_items) {
+				const stocked = stockByProduct.get(bi.raw_material);
+				if (!stocked) continue;
+				const perUnit = Number(bi.weight_grams || 0);
+				const needed = perUnit > 0 && assignedQty > 0 ? perUnit * assignedQty : 1;
+				const safeQty = Math.min(needed, stocked.qty);
+				prefilled.push({
+					product: bi.raw_material,
+					uom: stocked.uom,
+					qty: String(Number(safeQty.toFixed(4))),
+					rolls_issued: '0',
+					pullers_issued: '0',
+					deduction_rate: '0'
+				});
+			}
+		}
+
+		// 3. Otherwise if THIS row's own product is stocked here (e.g. WIP warehouse for next stage), pre-fill it
+		if (prefilled.length === 0 && assignment.product_id) {
+			const selfStock = stockByProduct.get(assignment.product_id);
+			if (selfStock) {
+				const safeQty = assignedQty > 0 ? Math.min(assignedQty, selfStock.qty) : selfStock.qty;
+				prefilled.push({
+					product: assignment.product_id,
+					uom: selfStock.uom,
+					qty: String(Number(safeQty.toFixed(4))),
+					rolls_issued: '0',
+					pullers_issued: '0',
+					deduction_rate: '0'
+				});
+			}
+		}
+
+		setLines(prefilled.length > 0 ? prefilled : [{ ...EMPTY_ISSUE_LINE }]);
+		autoFilledKeyRef.current = fillKey;
+	}, [open, assignment, warehouseId, stockLoading, bomLoading, jobSheet, activeBom, stockByProduct]);
 
 	if (!assignment) return null;
 
@@ -982,11 +1064,12 @@ export function IssueMaterialDialog({
 			maxWidth="md"
 		>
 			<Alert severity="info">
-				Order <b>{assignment.order_number}</b> · Stage <b>{assignment.stage_name}</b> · Assigned:{' '}
+				Order <b>{assignment.order_number}</b> · Item <b>{assignment.product_name}</b> · Stage{' '}
+				<b>{assignment.stage_name}</b> · Assigned:{' '}
 				<b>
 					{fmtQty(assignment.assigned_qty)} {assignment.uom_code}
-				</b>{' '}
-				({assignment.job_type_name}). Only materials currently available in the selected warehouse are shown.
+				</b>
+				. Pre-loaded with only this item’s available materials from the selected warehouse.
 			</Alert>
 
 			{formError && (
@@ -1043,10 +1126,11 @@ export function IssueMaterialDialog({
 				/>
 			</div>
 
-			{warehouseId && !stockLoading && inStockRows.length === 0 && (
+			{warehouseId && !stockLoading && !bomLoading && materialOptions.length === 0 && (
 				<Alert severity="warning">
-					No materials currently have stock in <b>{selectedWarehouseObj?.name ?? 'this warehouse'}</b>. Choose a
-					warehouse with stock (e.g. MAIN) or add opening stock in Inventory first.
+					None of the materials for <b>{assignment.product_name}</b> are currently in stock in{' '}
+					<b>{selectedWarehouseObj?.name ?? 'this warehouse'}</b>. Switch Source Warehouse (e.g. MAIN for raw
+					materials or WIP for semi-finished stock).
 				</Alert>
 			)}
 
@@ -1063,13 +1147,21 @@ export function IssueMaterialDialog({
 					alignItems="center"
 					flexWrap="wrap"
 				>
-					<Typography sx={{ fontWeight: 700, fontSize: 14 }}>Available Materials to Issue</Typography>
-					{warehouseId && !stockLoading && (
+					<Typography sx={{ fontWeight: 700, fontSize: 14 }}>Materials for This Row</Typography>
+					{activeBom?.bom_code && (
+						<Chip
+							size="small"
+							color="primary"
+							variant="outlined"
+							label={`BOM ${activeBom.bom_code}`}
+						/>
+					)}
+					{warehouseId && !stockLoading && !bomLoading && (
 						<Chip
 							size="small"
 							color={materialOptions.length > 0 ? 'success' : 'default'}
 							variant="outlined"
-							label={`${materialOptions.length} item(s) in stock in ${selectedWarehouseObj?.code ?? ''}`}
+							label={`${materialOptions.length} matching in ${selectedWarehouseObj?.code ?? ''}`}
 						/>
 					)}
 				</Stack>
