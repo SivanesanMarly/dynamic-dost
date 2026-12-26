@@ -845,6 +845,7 @@ export function IssueMaterialDialog({
 				<Autocomplete
 					options={warehouses}
 					loading={warehousesLoading}
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 					noOptionsText={
 						warehousesError ? 'Could not load warehouses' : 'No active warehouses found'
 					}
@@ -1211,6 +1212,7 @@ export function ReceiveMaterialDialog({
 				<Autocomplete
 					options={warehouses}
 					loading={warehousesLoading}
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 					noOptionsText={
 						warehousesError ? 'Could not load warehouses' : 'No active warehouses found'
 					}
