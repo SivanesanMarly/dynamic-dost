@@ -87,6 +87,10 @@ a[role=button] {
     z-index: 10060 !important;
 }
 
+.notistack-SnackbarContainer {
+    z-index: 10100 !important;
+}
+
 /* Medium Devices, Desktops Only */
 @media only screen and (min-width: 992px) {
     ::-webkit-scrollbar {

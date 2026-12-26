@@ -1607,6 +1607,7 @@ export default function JobWorkOperationsView() {
 			<IssueMaterialDialog
 				open={!!issueTarget}
 				assignment={issueTarget}
+				jobSheet={sheets.data?.find((s) => s.stage === issueTarget?.stage) ?? null}
 				onClose={() => setIssueTarget(null)}
 			/>
 			<ReceiveMaterialDialog

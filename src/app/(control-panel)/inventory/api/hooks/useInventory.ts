@@ -50,6 +50,13 @@ export const useWarehouse = (id: number) =>
 		enabled: !!id,
 	});
 
+export const useWarehouseStockSummary = (id: number | null) =>
+	useQuery({
+		queryKey: ['warehouses', id, 'stock-summary'],
+		queryFn: () => inventoryApi.getWarehouseStockSummary(id!),
+		enabled: !!id,
+	});
+
 export const useCreateWarehouse = () => {
 	const qc = useQueryClient();
 	return useMutation({
