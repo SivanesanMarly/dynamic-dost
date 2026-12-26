@@ -7,7 +7,6 @@ import {
 	Checkbox,
 	Chip,
 	Divider,
-	FormControlLabel,
 	IconButton,
 	MenuItem,
 	Paper,
@@ -187,6 +186,9 @@ export function AssignWorkerDialog({
 	};
 
 	const estCost = Number(qty || 0) * Number(rate || 0);
+	const qtyNum = Number(qty || 0);
+	const qtyExceeds = remaining > 0 ? qtyNum > remaining : qtyNum > 0;
+	const canSubmit = Boolean(workerId && typeId && qtyNum > 0 && qtyNum <= remaining);
 
 	return (
 		<FormDialog
@@ -194,6 +196,7 @@ export function AssignWorkerDialog({
 			title={`Assign Worker — ${stage.category_name}`}
 			submitLabel="Assign worker"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="sm"
@@ -202,6 +205,13 @@ export function AssignWorkerDialog({
 				Planned: <b>{fmtQty(planned)} {stage.uom_code ?? order?.uom_code ?? ''}</b> · Already assigned:{' '}
 				<b>{fmtQty(alreadyAssigned)}</b> · Remaining: <b>{fmtQty(remaining)}</b>
 			</Alert>
+
+			{remaining <= 0 && (
+				<Alert severity="warning">
+					Full planned quantity for this stage is already assigned. Edit the stage planned quantity if you
+					need to assign more.
+				</Alert>
+			)}
 
 			{!workersLoading && eligibleWorkers.length === 0 && (
 				<Alert
@@ -292,8 +302,14 @@ export function AssignWorkerDialog({
 					label={`Assigned Quantity (${stage.uom_code ?? order?.uom_code ?? ''}) *`}
 					type="number"
 					value={qty}
+					error={qtyExceeds}
+					helperText={
+						qtyExceeds
+							? `Max assignable for this stage is ${fmtQty(remaining)}`
+							: `Remaining: ${fmtQty(remaining)}`
+					}
 					onChange={(e) => setQty(e.target.value)}
-					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+					slotProps={{ htmlInput: { min: 0, max: remaining, step: '0.0001' } }}
 				/>
 				<TextField
 					label="Rate (₹ / unit)"
@@ -503,6 +519,9 @@ export function QuickAssignWorkerDialog({
 	};
 
 	const estCost = Number(qty || 0) * Number(rate || 0);
+	const qtyNum = Number(qty || 0);
+	const qtyExceeds = Boolean(activeStage && (remaining > 0 ? qtyNum > remaining : qtyNum > 0));
+	const canSubmit = Boolean(activeStage && workerId && typeId && qtyNum > 0 && qtyNum <= remaining);
 
 	return (
 		<FormDialog
@@ -510,6 +529,7 @@ export function QuickAssignWorkerDialog({
 			title="Assign Job Worker"
 			submitLabel="Assign worker"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="sm"
@@ -548,6 +568,12 @@ export function QuickAssignWorkerDialog({
 						</b>{' '}
 						· Remaining: <b>{fmtQty(remaining)}</b>
 					</Alert>
+
+					{remaining <= 0 && (
+						<Alert severity="warning">
+							Full planned quantity for this stage is already assigned.
+						</Alert>
+					)}
 
 					<Autocomplete
 						options={eligibleWorkers}
@@ -590,8 +616,14 @@ export function QuickAssignWorkerDialog({
 							label={`Assigned Qty (${activeStage.uom_code ?? orderDetail?.uom_code ?? ''}) *`}
 							type="number"
 							value={qty}
+							error={qtyExceeds}
+							helperText={
+								qtyExceeds
+									? `Max assignable for this stage is ${fmtQty(remaining)}`
+									: `Remaining: ${fmtQty(remaining)}`
+							}
 							onChange={(e) => setQty(e.target.value)}
-							slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+							slotProps={{ htmlInput: { min: 0, max: remaining, step: '0.0001' } }}
 						/>
 						<TextField
 							label="Rate (₹ / unit)"
@@ -724,8 +756,10 @@ export function IssueMaterialDialog({
 	const [deliveryChallanId, setDeliveryChallanId] = useState<number | null>(null);
 	const [remarks, setRemarks] = useState('');
 	const [lines, setLines] = useState<IssueLineForm[]>([{ ...EMPTY_ISSUE_LINE }]);
-	const [showAllProducts, setShowAllProducts] = useState(false);
 	const [formError, setFormError] = useState<string | null>(null);
+
+	const pickDefaultWarehouse = (list: WhOpt[]) =>
+		list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ?? list[0]?.id ?? null;
 
 	const {
 		data: rawWhStock = [],
@@ -758,17 +792,31 @@ export function IssueMaterialDialog({
 		return map;
 	}, [inStockRows]);
 
-	// When a warehouse is selected, show only materials that have available stock in it (unless toggled)
+	const stockedUomsByProduct = useMemo(() => {
+		const map = new Map<number, UnitOfMeasure[]>();
+		for (const row of inStockRows) {
+			const matchedUom = uoms.find((u) => u.id === row.uom);
+			if (!matchedUom) continue;
+			const list = map.get(row.product) ?? [];
+			if (!list.some((u) => u.id === matchedUom.id)) {
+				list.push(matchedUom);
+				map.set(row.product, list);
+			}
+		}
+		return map;
+	}, [inStockRows, uoms]);
+
+	// Strictly show ONLY materials that actually have available stock (> 0) in the selected warehouse
 	const materialOptions = useMemo(() => {
-		if (!warehouseId || showAllProducts) return products;
+		if (!warehouseId) return [];
 		return products.filter((p) => stockByProduct.has(p.id));
-	}, [products, warehouseId, showAllProducts, stockByProduct]);
+	}, [products, warehouseId, stockByProduct]);
 
 	const assignmentId = assignment?.id ?? null;
 
 	useEffect(() => {
 		if (open && assignment) {
-			setWarehouseId(warehouses.length === 1 ? warehouses[0].id : null);
+			setWarehouseId(pickDefaultWarehouse(warehouses));
 			setIssueDate(todayStr());
 			setExpectedReturnDate(assignment.due_date ?? '');
 			setTransportName('');
@@ -778,7 +826,6 @@ export function IssueMaterialDialog({
 			setDeliveryChallanId(null);
 			setRemarks('');
 			setLines([{ ...EMPTY_ISSUE_LINE }]);
-			setShowAllProducts(false);
 			setFormError(null);
 			refetchWarehouses();
 			refetchProducts();
@@ -787,10 +834,10 @@ export function IssueMaterialDialog({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open, assignmentId]);
 
-	// Auto-select single warehouse if loaded after dialog opens
+	// Auto-select default warehouse (prefer MAIN) once warehouses finish loading
 	useEffect(() => {
-		if (open && assignmentId && warehouseId === null && warehouses.length === 1) {
-			setWarehouseId(warehouses[0].id);
+		if (open && assignmentId && warehouseId === null && warehouses.length > 0) {
+			setWarehouseId(pickDefaultWarehouse(warehouses));
 		}
 	}, [open, assignmentId, warehouseId, warehouses]);
 
@@ -802,29 +849,67 @@ export function IssueMaterialDialog({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open, warehouseId]);
 
+	// When switching warehouses, automatically clear any line whose product has no stock in the new warehouse
+	useEffect(() => {
+		if (!open || !warehouseId || stockLoading) return;
+		setLines((prev) => {
+			let changed = false;
+			const next = prev.map((l) => {
+				if (!l.product) return l;
+				const stocked = stockByProduct.get(l.product);
+				if (!stocked) {
+					changed = true;
+					return { ...EMPTY_ISSUE_LINE };
+				}
+				const validUoms = stockedUomsByProduct.get(l.product) ?? [];
+				if (l.uom && !validUoms.some((u) => u.id === l.uom)) {
+					changed = true;
+					return { ...l, uom: stocked.uom };
+				}
+				return l;
+			});
+			return changed ? next : prev;
+		});
+	}, [open, warehouseId, stockLoading, stockByProduct, stockedUomsByProduct]);
+
 	if (!assignment) return null;
 
 	const fillFromSheet = () => {
 		if (!jobSheet || !jobSheet.lines.length) return;
 		setFormError(null);
-		const mapped: IssueLineForm[] = jobSheet.lines.map((l) => {
-			const prod = products.find((p) => p.id === l.product);
+		const inStockLines: IssueLineForm[] = [];
+		let skippedCount = 0;
+		for (const l of jobSheet.lines) {
 			const stocked = stockByProduct.get(l.product);
-			const matchedUom =
-				uoms.find((u) => u.code?.toLowerCase() === l.uom?.toLowerCase()) ??
-				(stocked ? uoms.find((u) => u.id === stocked.uom) : undefined) ??
-				uoms.find((u) => u.id === prod?.base_uom);
-			return {
+			if (!stocked) {
+				skippedCount += 1;
+				continue;
+			}
+			const reqQty = Number(l.required_qty || 0);
+			const safeQty = reqQty > 0 ? Math.min(reqQty, stocked.qty) : stocked.qty;
+			inStockLines.push({
 				product: l.product,
-				uom: matchedUom?.id ?? null,
-				qty: String(l.required_qty),
+				uom: stocked.uom,
+				qty: String(safeQty),
 				rolls_issued: '0',
 				pullers_issued: '0',
 				deduction_rate: '0'
-			};
-		});
-		setLines(mapped);
-		enqueueSnackbar(`Populated ${mapped.length} BOM line(s) from Cutting Job Sheet`, { variant: 'info' });
+			});
+		}
+		if (inStockLines.length === 0) {
+			enqueueSnackbar(
+				`None of the Cutting Job Sheet BOM items have stock in ${selectedWarehouseObj?.name ?? 'this warehouse'}. Try switching Source Warehouse (e.g. MAIN).`,
+				{ variant: 'info' }
+			);
+			return;
+		}
+		setLines(inStockLines);
+		enqueueSnackbar(
+			skippedCount > 0
+				? `Populated ${inStockLines.length} in-stock BOM line(s) (${skippedCount} BOM item(s) had 0 stock in this warehouse).`
+				: `Populated ${inStockLines.length} BOM line(s) from Cutting Job Sheet`,
+			{ variant: 'info' }
+		);
 	};
 
 	const updateLine = (idx: number, patch: Partial<IssueLineForm>) => {
@@ -832,21 +917,26 @@ export function IssueMaterialDialog({
 		setLines((prev) => prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)));
 	};
 
+	// Track cumulative requested qty per (product, uom) across lines so duplicate rows cannot exceed stock
+	const requestedByProductUom = new Map<string, number>();
+	for (const l of lines) {
+		if (l.product && l.uom && Number(l.qty) > 0) {
+			const k = `${l.product}:${l.uom}`;
+			requestedByProductUom.set(k, (requestedByProductUom.get(k) ?? 0) + Number(l.qty));
+		}
+	}
+
+	const validLines = lines.filter((l) => l.product && l.uom && Number(l.qty) > 0);
+	const hasInsufficientLine = validLines.some((l) => {
+		const avail = stockByProductUom.get(`${l.product}:${l.uom}`) ?? 0;
+		const totalReq = requestedByProductUom.get(`${l.product}:${l.uom}`) ?? 0;
+		return totalReq > avail;
+	});
+	const canSubmit = Boolean(warehouseId && !stockLoading && validLines.length > 0 && !hasInsufficientLine);
+
 	const submit = async () => {
 		setFormError(null);
-		if (!warehouseId) {
-			const msg = 'Select a Source Warehouse first.';
-			setFormError(msg);
-			enqueueSnackbar(msg, { variant: 'warning' });
-			return;
-		}
-		const validLines = lines.filter((l) => l.product && l.uom && Number(l.qty) > 0);
-		if (!validLines.length) {
-			const msg = 'Add at least one raw material line with a positive quantity.';
-			setFormError(msg);
-			enqueueSnackbar(msg, { variant: 'warning' });
-			return;
-		}
+		if (!canSubmit || !warehouseId) return;
 		try {
 			await create.mutateAsync({
 				assignment: assignment.id,
@@ -886,6 +976,7 @@ export function IssueMaterialDialog({
 			title={`Issue Material (Outward DC) — ${assignment.worker_name}`}
 			submitLabel="Post Issue DC"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="md"
@@ -895,7 +986,7 @@ export function IssueMaterialDialog({
 				<b>
 					{fmtQty(assignment.assigned_qty)} {assignment.uom_code}
 				</b>{' '}
-				({assignment.job_type_name}). Stock will be deducted atomically from the selected warehouse.
+				({assignment.job_type_name}). Only materials currently available in the selected warehouse are shown.
 			</Alert>
 
 			{formError && (
@@ -968,29 +1059,17 @@ export function IssueMaterialDialog({
 			>
 				<Stack
 					direction="row"
-					spacing={1.5}
+					spacing={1}
 					alignItems="center"
 					flexWrap="wrap"
 				>
-					<Typography sx={{ fontWeight: 700, fontSize: 14 }}>Raw Materials Issued</Typography>
-					{warehouseId && (
-						<FormControlLabel
-							sx={{ m: 0 }}
-							control={
-								<Checkbox
-									size="small"
-									checked={showAllProducts}
-									onChange={(e) => setShowAllProducts(e.target.checked)}
-								/>
-							}
-							label={
-								<Typography
-									variant="caption"
-									color="text.secondary"
-								>
-									Show out-of-stock items ({products.length})
-								</Typography>
-							}
+					<Typography sx={{ fontWeight: 700, fontSize: 14 }}>Available Materials to Issue</Typography>
+					{warehouseId && !stockLoading && (
+						<Chip
+							size="small"
+							color={materialOptions.length > 0 ? 'success' : 'default'}
+							variant="outlined"
+							label={`${materialOptions.length} item(s) in stock in ${selectedWarehouseObj?.code ?? ''}`}
 						/>
 					)}
 				</Stack>
@@ -1003,6 +1082,7 @@ export function IssueMaterialDialog({
 							size="small"
 							variant={hasNoMaterialSelected ? 'contained' : 'outlined'}
 							color="secondary"
+							disabled={!warehouseId || stockLoading}
 							onClick={fillFromSheet}
 							startIcon={<FuseSvgIcon size={15}>lucide:sparkles</FuseSvgIcon>}
 							sx={{ textTransform: 'none' }}
@@ -1013,6 +1093,7 @@ export function IssueMaterialDialog({
 					<Button
 						size="small"
 						variant="outlined"
+						disabled={!warehouseId || materialOptions.length === 0}
 						onClick={() => setLines((prev) => [...prev, { ...EMPTY_ISSUE_LINE }])}
 						startIcon={<FuseSvgIcon size={15}>lucide:plus</FuseSvgIcon>}
 						sx={{ textTransform: 'none' }}
@@ -1025,12 +1106,17 @@ export function IssueMaterialDialog({
 			<Stack spacing={1.5}>
 				{lines.map((line, idx) => {
 					const prodStock = line.product ? stockByProduct.get(line.product) : undefined;
+					const lineUomOptions = line.product ? (stockedUomsByProduct.get(line.product) ?? []) : [];
 					const exactStock =
 						line.product && line.uom ? stockByProductUom.get(`${line.product}:${line.uom}`) : undefined;
 					const availQty = exactStock ?? prodStock?.qty ?? 0;
 					const availUom =
 						(line.uom ? uoms.find((u) => u.id === line.uom)?.code : undefined) ?? prodStock?.uom_code ?? '';
-					const qtyExceeds = Boolean(warehouseId && line.product && Number(line.qty) > availQty);
+					const totalReqForKey =
+						line.product && line.uom ? (requestedByProductUom.get(`${line.product}:${line.uom}`) ?? 0) : 0;
+					const qtyExceeds = Boolean(
+						warehouseId && line.product && (Number(line.qty) > availQty || totalReqForKey > availQty)
+					);
 
 					return (
 						<Paper
@@ -1042,13 +1128,14 @@ export function IssueMaterialDialog({
 								<Box className="sm:col-span-4">
 									<Autocomplete
 										size="small"
+										disabled={!warehouseId}
 										options={materialOptions}
 										loading={productsLoading || (!!warehouseId && stockLoading)}
 										slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 										noOptionsText={
-											warehouseId && !showAllProducts
-												? 'No in-stock materials in this warehouse'
-												: 'No products found'
+											warehouseId
+												? `No in-stock materials in ${selectedWarehouseObj?.code ?? 'this warehouse'}`
+												: 'Select Source Warehouse first'
 										}
 										getOptionLabel={(o) => {
 											const st = warehouseId ? stockByProduct.get(o.id) : undefined;
@@ -1057,21 +1144,21 @@ export function IssueMaterialDialog({
 												: `${o.product_code ?? ''} · ${o.name}`;
 										}}
 										isOptionEqualToValue={(a, b) => a.id === b.id}
-										value={products.find((p) => p.id === line.product) ?? null}
+										value={materialOptions.find((p) => p.id === line.product) ?? null}
 										onChange={(_, v) => {
 											const stocked = v ? stockByProduct.get(v.id) : undefined;
 											updateLine(idx, {
 												product: v?.id ?? null,
-												uom: stocked?.uom ?? v?.base_uom ?? line.uom
+												uom: stocked?.uom ?? null
 											});
 										}}
 										renderInput={(p) => (
 											<TextField
 												{...p}
-												label="Material *"
+												label="Material (in stock) *"
 												placeholder={
 													warehouseId
-														? 'Pick in-stock material...'
+														? 'Pick available material...'
 														: 'Select Source Warehouse first...'
 												}
 											/>
@@ -1081,13 +1168,14 @@ export function IssueMaterialDialog({
 								<Box className="sm:col-span-2">
 									<Autocomplete
 										size="small"
-										options={uoms}
+										disabled={!line.product}
+										options={lineUomOptions}
 										loading={uomsLoading}
 										slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-										noOptionsText="No units found"
+										noOptionsText="Pick material first"
 										getOptionLabel={(o) => o.code}
 										isOptionEqualToValue={(a, b) => a.id === b.id}
-										value={uoms.find((u) => u.id === line.uom) ?? null}
+										value={lineUomOptions.find((u) => u.id === line.uom) ?? null}
 										onChange={(_, v) => updateLine(idx, { uom: v?.id ?? null })}
 										renderInput={(p) => (
 											<TextField
@@ -1103,10 +1191,11 @@ export function IssueMaterialDialog({
 										label="Qty *"
 										type="number"
 										fullWidth
+										disabled={!line.product}
 										error={qtyExceeds}
 										value={line.qty}
 										onChange={(e) => updateLine(idx, { qty: e.target.value })}
-										slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+										slotProps={{ htmlInput: { min: 0, max: availQty, step: '0.0001' } }}
 									/>
 								</Box>
 								<Box className="sm:col-span-1">
@@ -1151,15 +1240,32 @@ export function IssueMaterialDialog({
 								</Box>
 							</div>
 							{warehouseId && line.product && (
-								<Typography
-									variant="caption"
-									color={qtyExceeds ? 'error.main' : 'success.main'}
-									sx={{ display: 'block', mt: 0.75, fontWeight: 600 }}
+								<Stack
+									direction="row"
+									spacing={1}
+									alignItems="center"
+									sx={{ mt: 0.75 }}
 								>
-									{qtyExceeds
-										? `Exceeds available stock in ${selectedWarehouseObj?.code ?? 'warehouse'}: only ${fmtQty(availQty)} ${availUom} available`
-										: `Available in ${selectedWarehouseObj?.code ?? 'warehouse'}: ${fmtQty(availQty)} ${availUom}`}
-								</Typography>
+									<Typography
+										variant="caption"
+										color={qtyExceeds ? 'warning.dark' : 'success.main'}
+										sx={{ fontWeight: 600 }}
+									>
+										{qtyExceeds
+											? `Max available in ${selectedWarehouseObj?.code ?? 'warehouse'} is ${fmtQty(availQty)} ${availUom} — reduce quantity to post.`
+											: `Available in ${selectedWarehouseObj?.code ?? 'warehouse'}: ${fmtQty(availQty)} ${availUom}`}
+									</Typography>
+									{qtyExceeds && availQty > 0 && (
+										<Button
+											size="small"
+											variant="text"
+											onClick={() => updateLine(idx, { qty: String(availQty) })}
+											sx={{ textTransform: 'none', minWidth: 0, py: 0, px: 0.75, fontSize: 11.5 }}
+										>
+											Use max ({fmtQty(availQty)})
+										</Button>
+									)}
+								</Stack>
 							)}
 						</Paper>
 					);
@@ -1270,9 +1376,15 @@ export function ReceiveMaterialDialog({
 
 	const assignmentId = assignment?.id ?? null;
 
+	const pickDefaultReceiveWarehouse = (list: WhOpt[]) =>
+		list.find((w) => w.code?.toUpperCase() === 'WIP')?.id ??
+		list.find((w) => w.code?.toUpperCase() === 'FG')?.id ??
+		list[0]?.id ??
+		null;
+
 	useEffect(() => {
 		if (open && assignment) {
-			setWarehouseId(warehouses.length === 1 ? warehouses[0].id : null);
+			setWarehouseId(pickDefaultReceiveWarehouse(warehouses));
 			setProductId(assignment.product_id ?? null);
 			setUomId(assignment.order_uom_id ?? null);
 			setReceiptDate(todayStr());
@@ -1290,8 +1402,8 @@ export function ReceiveMaterialDialog({
 	}, [open, assignmentId]);
 
 	useEffect(() => {
-		if (open && assignmentId && warehouseId === null && warehouses.length === 1) {
-			setWarehouseId(warehouses[0].id);
+		if (open && assignmentId && warehouseId === null && warehouses.length > 0) {
+			setWarehouseId(pickDefaultReceiveWarehouse(warehouses));
 		}
 	}, [open, assignmentId, warehouseId, warehouses]);
 
@@ -1302,16 +1414,10 @@ export function ReceiveMaterialDialog({
 	const r = Number(rejectedQty || 0);
 	const totalOut = g + w + r;
 	const yieldPct = totalOut > 0 ? (g / totalOut) * 100 : 100;
+	const canSubmit = Boolean(warehouseId && productId && uomId && totalOut > 0);
 
 	const submit = async () => {
-		if (!warehouseId || !productId || !uomId) {
-			enqueueSnackbar('Select warehouse, output product, and UOM', { variant: 'warning' });
-			return;
-		}
-		if (totalOut <= 0) {
-			enqueueSnackbar('Enter a positive good, waste, or rejected quantity', { variant: 'warning' });
-			return;
-		}
+		if (!canSubmit || !warehouseId || !productId || !uomId) return;
 		try {
 			await create.mutateAsync({
 				assignment: assignment.id,
@@ -1339,6 +1445,7 @@ export function ReceiveMaterialDialog({
 			title={`Receive Finished / WIP Output — ${assignment.worker_name}`}
 			submitLabel="Post Receipt DC"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="sm"
@@ -1545,6 +1652,7 @@ export function JobSheetDialog({
 			title={`Cutting / Production Job Sheet — ${stage.category_name}`}
 			submitLabel={sheet ? 'Recalculate Sheet' : 'Generate Sheet'}
 			saving={generate.isPending}
+			submitDisabled={!(Number(cutLength) > 0)}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="md"
@@ -1704,9 +1812,7 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 	const [selectedIds, setSelectedIds] = useState<number[]>([]);
 	const syncedWorkerRef = useRef<number | null>(null);
 
-	const { data: unbilledReceipts = [], isLoading } = useJobWorkReceipts(
-		workerId ? { worker: workerId, unbilled: true } : { unbilled: true }
-	);
+	const { data: unbilledReceipts = [], isLoading } = useJobWorkReceipts({ unbilled: true });
 
 	const workerReceipts = useMemo(
 		() => (workerId ? unbilledReceipts.filter((r) => r.worker_id === workerId && !r.is_billed) : []),
@@ -1771,7 +1877,23 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 		}
 	};
 
-	const activeWorkers = useMemo(() => workers.filter((w) => w.is_active), [workers]);
+	const unbilledCountByWorker = useMemo(() => {
+		const map = new Map<number, number>();
+		for (const r of unbilledReceipts) {
+			if (!r.is_billed && r.worker_id) {
+				map.set(r.worker_id, (map.get(r.worker_id) ?? 0) + 1);
+			}
+		}
+		return map;
+	}, [unbilledReceipts]);
+
+	const activeWorkers = useMemo(() => {
+		const active = workers.filter((w) => w.is_active);
+		const withUnbilled = active.filter((w) => (w.id ? (unbilledCountByWorker.get(w.id) ?? 0) > 0 : false));
+		return withUnbilled;
+	}, [workers, unbilledCountByWorker]);
+
+	const canSubmit = Boolean(workerId && selectedIds.length > 0);
 
 	return (
 		<FormDialog
@@ -1779,24 +1901,34 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 			title="Create Worker Bill (Bill Passing)"
 			submitLabel="Create Draft Bill"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="md"
 		>
+			{!isLoading && activeWorkers.length === 0 && (
+				<Alert severity="info">
+					All received job work has already been billed. Post an Inward Receipt DC first to create a new
+					worker bill.
+				</Alert>
+			)}
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<Box className="sm:col-span-2">
 					<Autocomplete
 						options={activeWorkers}
-						loading={workersLoading}
-						noOptionsText="No active job workers found"
-						getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.gst_number ? ` · GST ${o.gst_number}` : ''}`}
+						loading={workersLoading || isLoading}
+						noOptionsText="No workers currently have unbilled receipts"
+						getOptionLabel={(o) => {
+							const cnt = o.id ? (unbilledCountByWorker.get(o.id) ?? 0) : 0;
+							return `${o.worker_code ?? ''} · ${o.name} (${cnt} unbilled)${o.gst_number ? ` · GST ${o.gst_number}` : ''}`;
+						}}
 						isOptionEqualToValue={(a, b) => a.id === b.id}
 						value={activeWorkers.find((w) => w.id === workerId) ?? null}
 						onChange={(_, v) => setWorkerId(v?.id ?? null)}
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label="Select Job Worker *"
+								label="Select Job Worker (with unbilled receipts) *"
 								placeholder="Pick a job worker to bill..."
 							/>
 						)}

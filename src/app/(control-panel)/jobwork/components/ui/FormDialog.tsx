@@ -7,6 +7,7 @@ type Props = {
 	open: boolean;
 	title: string;
 	saving?: boolean;
+	submitDisabled?: boolean;
 	maxWidth?: 'xs' | 'sm' | 'md' | 'lg';
 	submitLabel?: string;
 	onClose: () => void;
@@ -19,6 +20,7 @@ function FormDialog({
 	open,
 	title,
 	saving,
+	submitDisabled,
 	maxWidth = 'sm',
 	submitLabel = 'Save',
 	onClose,
@@ -47,7 +49,7 @@ function FormDialog({
 				<GradientButton
 					accent={jobworkAccent}
 					onClick={onSubmit}
-					disabled={saving}
+					disabled={saving || submitDisabled}
 				>
 					{saving ? 'Please wait…' : submitLabel}
 				</GradientButton>

@@ -198,12 +198,20 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 		}
 	};
 
+	const canSubmit =
+		Number(forJob) > 0 &&
+		total <= remaining &&
+		rows.length > 0 &&
+		rows.some((r) => !r.skip) &&
+		!rows.some((r) => r.skip && r.skipType === 'other' && !r.skipReason.trim());
+
 	return (
 		<FormDialog
 			open={open}
 			title={`Create job work – ${line.product_name}`}
 			submitLabel="Create job work order"
 			saving={isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="lg"
