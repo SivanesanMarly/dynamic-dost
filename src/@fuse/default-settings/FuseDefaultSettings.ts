@@ -262,6 +262,9 @@ export const defaultThemeOptions: DefaultThemeOptions = {
 					height: spacing(24),
 					minHeight: spacing(24),
 					maxHeight: spacing(24)
+				},
+				popper: {
+					zIndex: 10050
 				}
 			}
 		},
@@ -496,6 +499,9 @@ export const defaultThemeOptions: DefaultThemeOptions = {
 		},
 		MuiPopover: {
 			styleOverrides: {
+				root: {
+					zIndex: 10040
+				},
 				paper: {
 					borderRadius: spacing(8)
 				}

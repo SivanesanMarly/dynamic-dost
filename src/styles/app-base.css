@@ -73,8 +73,9 @@ a[role=button] {
     z-index: 9999;
 }
 
-.MuiPopover-root {
-    z-index: 10040;
+.MuiPopover-root,
+.MuiMenu-root {
+    z-index: 10040 !important;
 }
 
 .MuiPopper-root,

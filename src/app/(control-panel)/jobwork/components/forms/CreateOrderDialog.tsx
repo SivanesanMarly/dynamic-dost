@@ -237,7 +237,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
 				/>
 				<TextField
-					label="Order date *"
+					label="Order date"
 					type="date"
 					required
 					value={orderDate}
@@ -263,6 +263,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 					multiple
 					loading={membersLoading}
 					noOptionsText="No team members found"
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 					options={members}
 					value={selectedMembers}
 					onChange={(_, val) => setSelectedMembers(val)}

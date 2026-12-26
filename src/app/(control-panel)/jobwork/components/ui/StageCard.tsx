@@ -460,7 +460,7 @@ function StageCard({
 																	variant={issuedYet ? 'outlined' : 'contained'}
 																	color="primary"
 																	onClick={() => onIssueMaterial(a)}
-																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
+																	sx={{ textTransform: 'none', minWidth: 0, px: 1, whiteSpace: 'nowrap' }}
 																>
 																	{issuedYet ? 'Issue DC' : '1. Issue DC'}
 																</Button>
@@ -469,7 +469,7 @@ function StageCard({
 																	variant={issuedYet ? 'contained' : 'outlined'}
 																	color="info"
 																	onClick={() => onReceiveMaterial(a)}
-																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
+																	sx={{ textTransform: 'none', minWidth: 0, px: 1, whiteSpace: 'nowrap' }}
 																>
 																	{issuedYet ? 'Receive' : '2. Receive'}
 																</Button>

@@ -93,6 +93,8 @@ export function AllocateMembersDialog({
 					<Autocomplete
 						multiple
 						loading={isLoading}
+						noOptionsText="No team members found"
+						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 						options={members}
 						value={selected}
 						onChange={(_, val) => setSelected(val)}
