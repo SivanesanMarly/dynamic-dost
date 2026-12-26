@@ -73,6 +73,19 @@ a[role=button] {
     z-index: 9999;
 }
 
+.MuiPopover-root {
+    z-index: 10040;
+}
+
+.MuiPopper-root,
+.MuiAutocomplete-popper {
+    z-index: 10050 !important;
+}
+
+.MuiTooltip-popper {
+    z-index: 10060 !important;
+}
+
 /* Medium Devices, Desktops Only */
 @media only screen and (min-width: 992px) {
     ::-webkit-scrollbar {

@@ -324,6 +324,32 @@ function StageCard({
 				)}
 			</Box>
 
+			{/* Helpful empty-state cue on active stage when no worker is assigned yet */}
+			{active && open && assignments.length === 0 && (
+				<Box
+					sx={{
+						mt: 1.5,
+						p: 1.25,
+						borderRadius: 2,
+						border: '1px dashed',
+						borderColor: 'divider',
+						display: 'flex',
+						alignItems: 'center',
+						justifyContent: 'space-between',
+						flexWrap: 'wrap',
+						gap: 1
+					}}
+				>
+					<Typography
+						variant="caption"
+						color="text.secondary"
+					>
+						No job worker assigned to <b>{stage.category_name}</b> yet. Click <b>Assign worker</b> to
+						allocate this stage and begin issuing raw materials.
+					</Typography>
+				</Box>
+			)}
+
 			{/* Inline Operational Assignments Table for this Stage */}
 			{assignments.length > 0 && (
 				<>
@@ -372,6 +398,7 @@ function StageCard({
 									const overdue =
 										(a.status === 'open' || a.status === 'partial') && isDateOverdue(a.due_date);
 									const canAct = a.status === 'open' || a.status === 'partial';
+									const issuedYet = a.issues_count > 0;
 									return (
 										<TableRow
 											key={a.id}
@@ -430,20 +457,21 @@ function StageCard({
 															<>
 																<Button
 																	size="small"
-																	variant="outlined"
+																	variant={issuedYet ? 'outlined' : 'contained'}
+																	color="primary"
 																	onClick={() => onIssueMaterial(a)}
 																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
 																>
-																	Issue DC
+																	{issuedYet ? 'Issue DC' : '1. Issue DC'}
 																</Button>
 																<Button
 																	size="small"
-																	variant="contained"
+																	variant={issuedYet ? 'contained' : 'outlined'}
 																	color="info"
 																	onClick={() => onReceiveMaterial(a)}
 																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
 																>
-																	Receive
+																	{issuedYet ? 'Receive' : '2. Receive'}
 																</Button>
 															</>
 														)}

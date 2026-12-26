@@ -133,13 +133,15 @@ export function SkipStageDialog({ open, stage, onClose }: Base) {
 
 /* ───────────── Edit stage (quantity + unit + dates) ───────────── */
 export function EditStageDialog({ open, stage, onClose }: Base) {
-	const { data: uoms = [] } = useUoms();
+	const { data: uoms = [], isLoading: uomsLoading } = useUoms();
 	const [qty, setQty] = useState('');
 	const [uom, setUom] = useState<number | null>(null);
 	const [startDate, setStartDate] = useState('');
 	const [dueDate, setDueDate] = useState('');
 	const [notes, setNotes] = useState('');
 	const { mutateAsync, isPending } = useUpdateStage();
+
+	const stageId = stage?.id ?? null;
 
 	useEffect(() => {
 		if (open && stage) {
@@ -149,7 +151,8 @@ export function EditStageDialog({ open, stage, onClose }: Base) {
 			setDueDate(stage.due_date ?? '');
 			setNotes(stage.notes ?? '');
 		}
-	}, [open, stage]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, stageId]);
 
 	if (!stage) return null;
 
@@ -191,7 +194,10 @@ export function EditStageDialog({ open, stage, onClose }: Base) {
 			/>
 			<Autocomplete
 				options={uoms}
+				loading={uomsLoading}
+				noOptionsText="No units of measure found"
 				getOptionLabel={(o) => `${o.name} (${o.code})`}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={uoms.find((u) => u.id === uom) ?? null}
 				onChange={(_, v) => setUom(v?.id ?? null)}
 				renderInput={(p) => (

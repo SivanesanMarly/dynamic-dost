@@ -36,6 +36,8 @@ function RateForm({ open, initial, onClose }: Props) {
 	} = useJobWorkTypes();
 	const { mutateAsync, isPending } = useSaveJobWorkerRate();
 
+	const initialId = initial?.id ?? null;
+
 	useEffect(() => {
 		if (open) {
 			setForm(initial ?? makeEmpty());
@@ -43,7 +45,8 @@ function RateForm({ open, initial, onClose }: Props) {
 			refetchWorkers();
 			refetchTypes();
 		}
-	}, [open, initial, refetchWorkers, refetchTypes]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, initialId]);
 
 	const set = <K extends keyof JobWorkerRate>(k: K, v: JobWorkerRate[K]) => setForm((f) => ({ ...f, [k]: v }));
 	const selectedType = types.find((t) => t.id === form.job_type);
@@ -79,9 +82,9 @@ function RateForm({ open, initial, onClose }: Props) {
 			<Autocomplete
 				options={workers.filter((w) => w.is_active || w.id === form.worker)}
 				loading={workersLoading}
-				disablePortal
 				noOptionsText={workersError ? 'Could not load workers — check Job Work permission' : 'No job workers found — add one in Job Workers'}
 				getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}`}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={workers.find((w) => w.id === form.worker) ?? null}
 				onChange={(_, v) => set('worker', v?.id ?? 0)}
 				renderInput={(p) => (
@@ -100,10 +103,10 @@ function RateForm({ open, initial, onClose }: Props) {
 			<Autocomplete
 				options={types.filter((t) => t.is_active || t.id === form.job_type)}
 				loading={typesLoading}
-				disablePortal
 				noOptionsText={typesError ? 'Could not load work types — check Job Work permission' : 'No job work types found — add one in Job Work Types'}
 				groupBy={(o) => o.category_name ?? ''}
 				getOptionLabel={(o) => o.name}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={selectedType ?? null}
 				onChange={(_, v) => set('job_type', v?.id ?? 0)}
 				renderInput={(p) => (

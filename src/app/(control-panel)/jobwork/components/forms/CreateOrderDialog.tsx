@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
 	Alert,
 	Autocomplete,
@@ -57,10 +57,10 @@ type Props = {
 
 function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props) {
 	const { data: categories = [] } = useJobWorkCategories();
-	const { data: uoms = [] } = useUoms();
+	const { data: uoms = [], isLoading: uomsLoading } = useUoms();
 	const { data: status } = useJobWorkStatus();
 	const isAdmin = !!status?.is_admin;
-	const { data: members = [] } = useJobWorkCompanyMembers(open && isAdmin);
+	const { data: members = [], isLoading: membersLoading } = useJobWorkCompanyMembers(open && isAdmin);
 	const { mutateAsync, isPending } = useCreateJobWorkOrder();
 
 	const [fromStock, setFromStock] = useState('0');
@@ -71,39 +71,70 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 	const [selectedMembers, setSelectedMembers] = useState<JobWorkCompanyMember[]>([]);
 	const [remarks, setRemarks] = useState('');
 	const [rows, setRows] = useState<Row[]>([]);
+	const initKeyRef = useRef<string | null>(null);
 
 	const activeCategories = useMemo(
 		() => categories.filter((c) => c.is_active).sort((a, b) => a.sequence - b.sequence),
 		[categories]
 	);
 
-	useEffect(() => {
-		if (!open || !line) return;
+	const lineItemId = line?.sales_order_item ?? null;
 
-		const job = Number(line.suggested_job_work_qty) || Number(line.remaining_qty);
-		const stock = Number(line.remaining_qty) - job;
-		const today = getTodayIso();
-		setFromStock(String(stock > 0 ? stock : 0));
-		setForJob(String(job));
-		setMode(stock > 0 ? 'partial' : 'full');
-		setOrderDate(today);
-		setDueDate(salesOrder?.delivery_date ?? '');
-		setSelectedMembers([]);
-		setRemarks('');
-		setRows(
-			activeCategories.map((c) => ({
-				category: c.id!,
-				name: c.name,
-				skip: false,
-				skipType: 'not_required',
-				skipReason: '',
-				qty: String(job),
-				uom: line.uom,
-				startDate: today,
-				dueDate: salesOrder?.delivery_date ?? ''
-			}))
-		);
-	}, [open, line, salesOrder, activeCategories]);
+	useEffect(() => {
+		if (!open || !line) {
+			initKeyRef.current = null;
+			return;
+		}
+		const key = `${line.sales_order_item}`;
+		if (initKeyRef.current !== key) {
+			const job = Number(line.suggested_job_work_qty) || Number(line.remaining_qty);
+			const stock = Number(line.remaining_qty) - job;
+			const today = getTodayIso();
+			setFromStock(String(stock > 0 ? stock : 0));
+			setForJob(String(job));
+			setMode(stock > 0 ? 'partial' : 'full');
+			setOrderDate(today);
+			setDueDate(salesOrder?.delivery_date ?? '');
+			setSelectedMembers([]);
+			setRemarks('');
+			setRows(
+				activeCategories.map((c) => ({
+					category: c.id!,
+					name: c.name,
+					skip: false,
+					skipType: 'not_required',
+					skipReason: '',
+					qty: String(job),
+					uom: line.uom,
+					startDate: today,
+					dueDate: salesOrder?.delivery_date ?? ''
+				}))
+			);
+			initKeyRef.current = key;
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, lineItemId]);
+
+	// Populate stage rows once if categories finish loading after the dialog opens
+	useEffect(() => {
+		if (open && line && rows.length === 0 && activeCategories.length > 0) {
+			const job = Number(forJob) || Number(line.suggested_job_work_qty) || Number(line.remaining_qty);
+			setRows(
+				activeCategories.map((c) => ({
+					category: c.id!,
+					name: c.name,
+					skip: false,
+					skipType: 'not_required',
+					skipReason: '',
+					qty: String(job),
+					uom: line.uom,
+					startDate: orderDate || getTodayIso(),
+					dueDate: dueDate || salesOrder?.delivery_date || ''
+				}))
+			);
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, lineItemId, activeCategories.length]);
 
 	if (!line || !salesOrder) return null;
 
@@ -230,6 +261,8 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 			{isAdmin && (
 				<Autocomplete
 					multiple
+					loading={membersLoading}
+					noOptionsText="No team members found"
 					options={members}
 					value={selectedMembers}
 					onChange={(_, val) => setSelectedMembers(val)}
@@ -354,8 +387,11 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 									<Autocomplete
 										size="small"
 										disabled={r.skip}
+										loading={uomsLoading}
+										noOptionsText="No units found"
 										options={uoms}
 										getOptionLabel={(o) => `${o.name} (${o.code})`}
+										isOptionEqualToValue={(a, b) => a.id === b.id}
 										value={uoms.find((u) => u.id === r.uom) ?? null}
 										onChange={(_, v) => patchRow(i, { uom: v?.id ?? null })}
 										renderInput={(p) => <TextField {...p} />}

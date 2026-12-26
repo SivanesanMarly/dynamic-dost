@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
 	Alert,
 	Autocomplete,
@@ -21,6 +21,7 @@ import {
 	Typography
 } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
+import Link from '@fuse/core/Link';
 import { enqueueSnackbar } from 'notistack';
 import { useNavigate } from 'react-router';
 import { useWarehousesMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
@@ -32,6 +33,7 @@ import FormDialog from '../ui/FormDialog';
 import { fmtCurrency, fmtDate, fmtQty } from '../ui/format';
 import { YieldChip } from '../ui/StatusChips';
 import { useJobWorkers, useJobWorkTypes } from '../../api/hooks/useJobWork';
+import { useJobWorkOrder, useJobWorkOrders } from '../../api/hooks/useJobWorkOrders';
 import {
 	useCreateAssignment,
 	useCreateBill,
@@ -69,17 +71,36 @@ export function AssignWorkerDialog({
 	order: JobWorkOrder | null;
 	onClose: () => void;
 }) {
-	const { data: allWorkers = [] } = useJobWorkers();
-	const { data: allTypes = [] } = useJobWorkTypes();
+	const {
+		data: rawWorkers = [],
+		isLoading: workersLoading,
+		isError: workersError,
+		refetch: refetchWorkers
+	} = useJobWorkers();
+	const {
+		data: rawTypes = [],
+		isLoading: typesLoading,
+		isError: typesError,
+		refetch: refetchTypes
+	} = useJobWorkTypes();
 	const create = useCreateAssignment();
 
+	const allWorkers = useMemo(() => (Array.isArray(rawWorkers) ? rawWorkers : []), [rawWorkers]);
+	const allTypes = useMemo(() => (Array.isArray(rawTypes) ? rawTypes : []), [rawTypes]);
+
+	const stageId = stage?.id ?? null;
+	const stageCategoryId = stage?.category ?? null;
+
 	const eligibleWorkers = useMemo(
-		() => allWorkers.filter((w) => w.is_active && (!stage || w.categories.includes(stage.category))),
-		[allWorkers, stage]
+		() =>
+			allWorkers.filter(
+				(w) => w.is_active && (!stageCategoryId || (w.categories ?? []).includes(stageCategoryId))
+			),
+		[allWorkers, stageCategoryId]
 	);
 	const eligibleTypes = useMemo(
-		() => allTypes.filter((t) => t.is_active && (!stage || t.category === stage.category)),
-		[allTypes, stage]
+		() => allTypes.filter((t) => t.is_active && (!stageCategoryId || t.category === stageCategoryId)),
+		[allTypes, stageCategoryId]
 	);
 
 	const planned = Number(stage?.planned_qty ?? order?.qty_for_job_work ?? 0);
@@ -95,6 +116,7 @@ export function AssignWorkerDialog({
 	const [dueDate, setDueDate] = useState('');
 	const [notes, setNotes] = useState('');
 
+	// Initialize form ONLY when dialog opens or target stage ID changes (never on background refetch)
 	useEffect(() => {
 		if (open && stage) {
 			setWorkerId(null);
@@ -105,8 +127,18 @@ export function AssignWorkerDialog({
 			setAssignedDate(todayStr());
 			setDueDate(stage.due_date ?? order?.due_date ?? '');
 			setNotes('');
+			refetchWorkers();
+			refetchTypes();
 		}
-	}, [open, stage, order, remaining, eligibleTypes.length]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, stageId]);
+
+	// Auto-select work type if there is exactly 1 matching type and user hasn't picked one yet
+	useEffect(() => {
+		if (open && stageId && typeId === null && eligibleTypes.length === 1 && eligibleTypes[0].id) {
+			setTypeId(eligibleTypes[0].id);
+		}
+	}, [open, stageId, typeId, eligibleTypes]);
 
 	// Auto-fetch current worker rate whenever worker + job type are selected
 	useEffect(() => {
@@ -170,35 +202,86 @@ export function AssignWorkerDialog({
 				<b>{fmtQty(alreadyAssigned)}</b> · Remaining: <b>{fmtQty(remaining)}</b>
 			</Alert>
 
-			{eligibleWorkers.length === 0 && (
-				<Alert severity="warning">
-					No active job workers are mapped to category “{stage.category_name}”. Map a worker in Job Work
+			{!workersLoading && eligibleWorkers.length === 0 && (
+				<Alert
+					severity="warning"
+					action={
+						<Button
+							size="small"
+							color="inherit"
+							component={Link}
+							to="/apps/jobwork/masters"
+							onClick={onClose}
+							sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+						>
+							Open Masters
+						</Button>
+					}
+				>
+					No active job workers are mapped to stage “{stage.category_name}”. Map a worker to this category in
+					Job Work Masters first.
+				</Alert>
+			)}
+
+			{!typesLoading && eligibleTypes.length === 0 && (
+				<Alert
+					severity="warning"
+					action={
+						<Button
+							size="small"
+							color="inherit"
+							component={Link}
+							to="/apps/jobwork/masters"
+							onClick={onClose}
+							sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+						>
+							Open Masters
+						</Button>
+					}
+				>
+					No active job work types found for stage “{stage.category_name}”. Add a work type in Job Work
 					Masters first.
 				</Alert>
 			)}
 
 			<Autocomplete
 				options={eligibleWorkers}
+				loading={workersLoading}
+				noOptionsText={
+					workersError
+						? 'Could not load workers — check Job Work permission'
+						: `No active workers mapped to "${stage.category_name}"`
+				}
 				getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.city ? ` (${o.city})` : ''}`}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={eligibleWorkers.find((w) => w.id === workerId) ?? null}
 				onChange={(_, v) => setWorkerId(v?.id ?? null)}
 				renderInput={(p) => (
 					<TextField
 						{...p}
 						label="Job Worker *"
+						placeholder="Search or pick a job worker..."
 					/>
 				)}
 			/>
 
 			<Autocomplete
 				options={eligibleTypes}
+				loading={typesLoading}
+				noOptionsText={
+					typesError
+						? 'Could not load work types — check Job Work permission'
+						: `No active work types for "${stage.category_name}"`
+				}
 				getOptionLabel={(o) => `${o.code} · ${o.name} (₹${fmtQty(o.default_rate, 4)} / ${o.uom_code ?? ''})`}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={eligibleTypes.find((t) => t.id === typeId) ?? null}
 				onChange={(_, v) => setTypeId(v?.id ?? null)}
 				renderInput={(p) => (
 					<TextField
 						{...p}
 						label="Job Work Type *"
+						placeholder="Search or pick a work type..."
 					/>
 				)}
 			/>
@@ -270,6 +353,306 @@ export function AssignWorkerDialog({
 	);
 }
 
+/* ───────────────────────── 1b. Quick Assign Worker Dialog (from Operations Hub) ───────────────────────── */
+export function QuickAssignWorkerDialog({
+	open,
+	initialOrderId,
+	onClose
+}: {
+	open: boolean;
+	initialOrderId?: number | null;
+	onClose: () => void;
+}) {
+	const { data: ordersList = [], isLoading: ordersLoading } = useJobWorkOrders();
+	const activeOrders = useMemo(
+		() => ordersList.filter((o) => o.status === 'pending' || o.status === 'in_progress'),
+		[ordersList]
+	);
+	const [selectedOrderId, setSelectedOrderId] = useState<number | null>(initialOrderId ?? null);
+	const { data: orderDetail, isLoading: detailLoading } = useJobWorkOrder(open && selectedOrderId ? selectedOrderId : 0);
+
+	const {
+		data: rawWorkers = [],
+		isLoading: workersLoading,
+		refetch: refetchWorkers
+	} = useJobWorkers();
+	const {
+		data: rawTypes = [],
+		isLoading: typesLoading,
+		refetch: refetchTypes
+	} = useJobWorkTypes();
+	const create = useCreateAssignment();
+
+	const activeStage = useMemo(
+		() => orderDetail?.stages.find((s) => s.status === 'ready' || s.status === 'in_progress') ?? null,
+		[orderDetail]
+	);
+
+	const allWorkers = useMemo(() => (Array.isArray(rawWorkers) ? rawWorkers : []), [rawWorkers]);
+	const allTypes = useMemo(() => (Array.isArray(rawTypes) ? rawTypes : []), [rawTypes]);
+
+	const eligibleWorkers = useMemo(
+		() =>
+			activeStage
+				? allWorkers.filter((w) => w.is_active && (w.categories ?? []).includes(activeStage.category))
+				: [],
+		[allWorkers, activeStage]
+	);
+	const eligibleTypes = useMemo(
+		() => (activeStage ? allTypes.filter((t) => t.is_active && t.category === activeStage.category) : []),
+		[allTypes, activeStage]
+	);
+
+	const planned = Number(activeStage?.planned_qty ?? orderDetail?.qty_for_job_work ?? 0);
+	const alreadyAssigned = Number(activeStage?.assigned_total ?? 0);
+	const remaining = Math.max(0, planned - alreadyAssigned);
+
+	const [workerId, setWorkerId] = useState<number | null>(null);
+	const [typeId, setTypeId] = useState<number | null>(null);
+	const [qty, setQty] = useState('');
+	const [rate, setRate] = useState('');
+	const [rateSource, setRateSource] = useState('');
+	const [assignedDate, setAssignedDate] = useState(todayStr());
+	const [dueDate, setDueDate] = useState('');
+	const [notes, setNotes] = useState('');
+
+	useEffect(() => {
+		if (open) {
+			setSelectedOrderId(initialOrderId ?? null);
+			setWorkerId(null);
+			setTypeId(null);
+			setQty('');
+			setRate('');
+			setRateSource('');
+			setAssignedDate(todayStr());
+			setDueDate('');
+			setNotes('');
+			refetchWorkers();
+			refetchTypes();
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, initialOrderId]);
+
+	const activeStageId = activeStage?.id ?? null;
+
+	useEffect(() => {
+		if (open && activeStage) {
+			setWorkerId(null);
+			setTypeId(eligibleTypes.length === 1 ? (eligibleTypes[0].id ?? null) : null);
+			setQty(remaining > 0 ? String(remaining) : '');
+			setRate('');
+			setRateSource('');
+			setDueDate(activeStage.due_date ?? orderDetail?.due_date ?? '');
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, activeStageId]);
+
+	useEffect(() => {
+		if (open && activeStageId && typeId === null && eligibleTypes.length === 1 && eligibleTypes[0].id) {
+			setTypeId(eligibleTypes[0].id);
+		}
+	}, [open, activeStageId, typeId, eligibleTypes]);
+
+	useEffect(() => {
+		let cancelled = false;
+		if (!open || !workerId || !typeId) return;
+		jobworkOperationsApi
+			.currentWorkerRate(workerId, typeId)
+			.then((res) => {
+				if (!cancelled) {
+					setRate(String(res.rate ?? ''));
+					setRateSource(res.source === 'worker_rate' ? 'Worker special rate' : 'Work type default rate');
+				}
+			})
+			.catch(() => {
+				/* ignore rate lookup error */
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open, workerId, typeId]);
+
+	const submit = async () => {
+		if (!activeStage) {
+			enqueueSnackbar('Select an active Job Work Order with an open stage', { variant: 'warning' });
+			return;
+		}
+		if (!workerId || !typeId || !qty || Number(qty) <= 0) {
+			enqueueSnackbar('Select worker, work type, and a positive quantity', { variant: 'warning' });
+			return;
+		}
+		try {
+			await create.mutateAsync({
+				stage: activeStage.id,
+				worker: workerId,
+				job_type: typeId,
+				assigned_qty: qty,
+				rate: rate === '' ? undefined : rate,
+				assigned_date: assignedDate || todayStr(),
+				due_date: dueDate || null,
+				notes
+			});
+			enqueueSnackbar(`Worker assigned to ${orderDetail?.order_number} · ${activeStage.category_name}`, {
+				variant: 'success'
+			});
+			onClose();
+		} catch (e) {
+			await fail(e);
+		}
+	};
+
+	const estCost = Number(qty || 0) * Number(rate || 0);
+
+	return (
+		<FormDialog
+			open={open}
+			title="Assign Job Worker"
+			submitLabel="Assign worker"
+			saving={create.isPending}
+			onClose={onClose}
+			onSubmit={submit}
+			maxWidth="sm"
+		>
+			<Autocomplete
+				options={activeOrders}
+				loading={ordersLoading}
+				noOptionsText="No open Job Work Orders found — create one first"
+				getOptionLabel={(o) =>
+					`${o.order_number} · ${o.product_name} (${o.customer_name})${o.current_stage ? ` — ${o.current_stage}` : ''}`
+				}
+				isOptionEqualToValue={(a, b) => a.id === b.id}
+				value={activeOrders.find((o) => o.id === selectedOrderId) ?? null}
+				onChange={(_, v) => setSelectedOrderId(v?.id ?? null)}
+				renderInput={(p) => (
+					<TextField
+						{...p}
+						label="1. Select Job Work Order *"
+						placeholder="Pick an active job work order..."
+					/>
+				)}
+			/>
+
+			{selectedOrderId && !detailLoading && !activeStage && (
+				<Alert severity="warning">
+					This order has no Ready / In-Progress stage available for assignment.
+				</Alert>
+			)}
+
+			{activeStage && (
+				<>
+					<Alert severity="info">
+						Active Stage: <b>{activeStage.category_name}</b> · Planned:{' '}
+						<b>
+							{fmtQty(planned)} {activeStage.uom_code ?? orderDetail?.uom_code ?? ''}
+						</b>{' '}
+						· Remaining: <b>{fmtQty(remaining)}</b>
+					</Alert>
+
+					<Autocomplete
+						options={eligibleWorkers}
+						loading={workersLoading}
+						noOptionsText={`No active workers mapped to "${activeStage.category_name}"`}
+						getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.city ? ` (${o.city})` : ''}`}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						value={eligibleWorkers.find((w) => w.id === workerId) ?? null}
+						onChange={(_, v) => setWorkerId(v?.id ?? null)}
+						renderInput={(p) => (
+							<TextField
+								{...p}
+								label="2. Select Job Worker *"
+								placeholder="Pick a job worker..."
+							/>
+						)}
+					/>
+
+					<Autocomplete
+						options={eligibleTypes}
+						loading={typesLoading}
+						noOptionsText={`No active work types for "${activeStage.category_name}"`}
+						getOptionLabel={(o) =>
+							`${o.code} · ${o.name} (₹${fmtQty(o.default_rate, 4)} / ${o.uom_code ?? ''})`
+						}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						value={eligibleTypes.find((t) => t.id === typeId) ?? null}
+						onChange={(_, v) => setTypeId(v?.id ?? null)}
+						renderInput={(p) => (
+							<TextField
+								{...p}
+								label="3. Select Job Work Type *"
+								placeholder="Pick a job work type..."
+							/>
+						)}
+					/>
+
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<TextField
+							label={`Assigned Qty (${activeStage.uom_code ?? orderDetail?.uom_code ?? ''}) *`}
+							type="number"
+							value={qty}
+							onChange={(e) => setQty(e.target.value)}
+							slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+						/>
+						<TextField
+							label="Rate (₹ / unit)"
+							type="number"
+							value={rate}
+							onChange={(e) => {
+								setRate(e.target.value);
+								setRateSource('Manual override');
+							}}
+							helperText={rateSource || 'Auto-fills from Worker Rate master'}
+							slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+						/>
+					</div>
+
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+						<TextField
+							label="Assigned Date *"
+							type="date"
+							value={assignedDate}
+							onChange={(e) => setAssignedDate(e.target.value)}
+							slotProps={{ inputLabel: { shrink: true } }}
+						/>
+						<TextField
+							label="Due Date"
+							type="date"
+							value={dueDate}
+							onChange={(e) => setDueDate(e.target.value)}
+							slotProps={{ inputLabel: { shrink: true } }}
+						/>
+						<Box
+							sx={{
+								p: 1.5,
+								borderRadius: 2,
+								bgcolor: 'action.hover',
+								display: 'flex',
+								flexDirection: 'column',
+								justifyContent: 'center'
+							}}
+						>
+							<Typography
+								variant="caption"
+								color="text.secondary"
+							>
+								Est. Labor Cost
+							</Typography>
+							<Typography sx={{ fontWeight: 700, fontSize: 16 }}>{fmtCurrency(estCost)}</Typography>
+						</Box>
+					</div>
+
+					<TextField
+						label="Instructions / Notes"
+						value={notes}
+						onChange={(e) => setNotes(e.target.value)}
+						multiline
+						minRows={2}
+					/>
+				</>
+			)}
+		</FormDialog>
+	);
+}
+
 /* ───────────────────────── 2. Issue Material (Outward DC) Dialog ───────────────────────── */
 type IssueLineForm = {
 	product: number | null;
@@ -300,11 +683,29 @@ export function IssueMaterialDialog({
 	jobSheet?: JobWorkJobSheet | null;
 	onClose: () => void;
 }) {
-	const { data: warehouses = [] } = useWarehousesMinimal();
-	const { data: products = [] } = useProducts();
-	const { data: uoms = [] } = useUoms();
-	const { data: dcPage } = useJobWorkDCPage({});
+	const {
+		data: rawWarehouses = [],
+		isLoading: warehousesLoading,
+		isError: warehousesError,
+		refetch: refetchWarehouses
+	} = useWarehousesMinimal();
+	const { data: rawProducts = [], isLoading: productsLoading, refetch: refetchProducts } = useProducts();
+	const { data: rawUoms = [], isLoading: uomsLoading, refetch: refetchUoms } = useUoms();
+	const { data: dcPage, isLoading: dcLoading } = useJobWorkDCPage({});
 	const create = useCreateIssue();
+
+	const warehouses = useMemo(
+		() => (Array.isArray(rawWarehouses) ? (rawWarehouses as WhOpt[]) : []),
+		[rawWarehouses]
+	);
+	const products = useMemo(
+		() => (Array.isArray(rawProducts) ? (rawProducts as Product[]) : []),
+		[rawProducts]
+	);
+	const uoms = useMemo(
+		() => (Array.isArray(rawUoms) ? (rawUoms as UnitOfMeasure[]) : []),
+		[rawUoms]
+	);
 
 	const deliveryChallans = useMemo(() => {
 		const raw = (dcPage as { results?: { id: number; dc_number: string; supplier_name?: string }[] } | undefined)
@@ -323,11 +724,13 @@ export function IssueMaterialDialog({
 	const [remarks, setRemarks] = useState('');
 	const [lines, setLines] = useState<IssueLineForm[]>([{ ...EMPTY_ISSUE_LINE }]);
 
+	const assignmentId = assignment?.id ?? null;
+
 	useEffect(() => {
-		if (open) {
-			setWarehouseId(null);
+		if (open && assignment) {
+			setWarehouseId(warehouses.length === 1 ? warehouses[0].id : null);
 			setIssueDate(todayStr());
-			setExpectedReturnDate(assignment?.due_date ?? '');
+			setExpectedReturnDate(assignment.due_date ?? '');
 			setTransportName('');
 			setLrNumber('');
 			setVehicleNumber('');
@@ -335,18 +738,29 @@ export function IssueMaterialDialog({
 			setDeliveryChallanId(null);
 			setRemarks('');
 			setLines([{ ...EMPTY_ISSUE_LINE }]);
+			refetchWarehouses();
+			refetchProducts();
+			refetchUoms();
 		}
-	}, [open, assignment]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, assignmentId]);
+
+	// Auto-select single warehouse if loaded after dialog opens
+	useEffect(() => {
+		if (open && assignmentId && warehouseId === null && warehouses.length === 1) {
+			setWarehouseId(warehouses[0].id);
+		}
+	}, [open, assignmentId, warehouseId, warehouses]);
 
 	if (!assignment) return null;
 
 	const fillFromSheet = () => {
 		if (!jobSheet || !jobSheet.lines.length) return;
 		const mapped: IssueLineForm[] = jobSheet.lines.map((l) => {
-			const prod = (products as Product[]).find((p) => p.id === l.product);
+			const prod = products.find((p) => p.id === l.product);
 			const matchedUom =
-				(uoms as UnitOfMeasure[]).find((u) => u.code?.toLowerCase() === l.uom?.toLowerCase()) ??
-				(uoms as UnitOfMeasure[]).find((u) => u.id === prod?.base_uom);
+				uoms.find((u) => u.code?.toLowerCase() === l.uom?.toLowerCase()) ??
+				uoms.find((u) => u.id === prod?.base_uom);
 			return {
 				product: l.product,
 				uom: matchedUom?.id ?? null,
@@ -401,6 +815,8 @@ export function IssueMaterialDialog({
 		}
 	};
 
+	const hasNoMaterialSelected = lines.every((l) => !l.product);
+
 	return (
 		<FormDialog
 			open={open}
@@ -419,16 +835,28 @@ export function IssueMaterialDialog({
 				({assignment.job_type_name}). Stock will be deducted atomically from the selected warehouse.
 			</Alert>
 
+			{!warehousesLoading && warehouses.length === 0 && (
+				<Alert severity="warning">
+					No active warehouses found. Create a warehouse in Inventory → Warehouses first.
+				</Alert>
+			)}
+
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<Autocomplete
-					options={warehouses as WhOpt[]}
+					options={warehouses}
+					loading={warehousesLoading}
+					noOptionsText={
+						warehousesError ? 'Could not load warehouses' : 'No active warehouses found'
+					}
 					getOptionLabel={(o) => `${o.code} · ${o.name}`}
-					value={(warehouses as WhOpt[]).find((w) => w.id === warehouseId) ?? null}
+					isOptionEqualToValue={(a, b) => a.id === b.id}
+					value={warehouses.find((w) => w.id === warehouseId) ?? null}
 					onChange={(_, v) => setWarehouseId(v?.id ?? null)}
 					renderInput={(p) => (
 						<TextField
 							{...p}
 							label="Source Warehouse *"
+							placeholder="Choose warehouse..."
 						/>
 					)}
 				/>
@@ -463,7 +891,8 @@ export function IssueMaterialDialog({
 					{jobSheet && jobSheet.lines.length > 0 && (
 						<Button
 							size="small"
-							variant="outlined"
+							variant={hasNoMaterialSelected ? 'contained' : 'outlined'}
+							color="secondary"
 							onClick={fillFromSheet}
 							startIcon={<FuseSvgIcon size={15}>lucide:sparkles</FuseSvgIcon>}
 							sx={{ textTransform: 'none' }}
@@ -494,9 +923,12 @@ export function IssueMaterialDialog({
 							<Box className="sm:col-span-4">
 								<Autocomplete
 									size="small"
-									options={products as Product[]}
+									options={products}
+									loading={productsLoading}
+									noOptionsText="No products found"
 									getOptionLabel={(o) => `${o.product_code ?? ''} · ${o.name}`}
-									value={(products as Product[]).find((p) => p.id === line.product) ?? null}
+									isOptionEqualToValue={(a, b) => a.id === b.id}
+									value={products.find((p) => p.id === line.product) ?? null}
 									onChange={(_, v) =>
 										updateLine(idx, {
 											product: v?.id ?? null,
@@ -507,6 +939,7 @@ export function IssueMaterialDialog({
 										<TextField
 											{...p}
 											label="Material *"
+											placeholder="Pick raw material..."
 										/>
 									)}
 								/>
@@ -514,9 +947,12 @@ export function IssueMaterialDialog({
 							<Box className="sm:col-span-2">
 								<Autocomplete
 									size="small"
-									options={uoms as UnitOfMeasure[]}
+									options={uoms}
+									loading={uomsLoading}
+									noOptionsText="No units found"
 									getOptionLabel={(o) => o.code}
-									value={(uoms as UnitOfMeasure[]).find((u) => u.id === line.uom) ?? null}
+									isOptionEqualToValue={(a, b) => a.id === b.id}
+									value={uoms.find((u) => u.id === line.uom) ?? null}
 									onChange={(_, v) => updateLine(idx, { uom: v?.id ?? null })}
 									renderInput={(p) => (
 										<TextField
@@ -616,7 +1052,10 @@ export function IssueMaterialDialog({
 				<Autocomplete
 					size="small"
 					options={deliveryChallans}
+					loading={dcLoading}
+					noOptionsText="No Delivery Job Work Challans found"
 					getOptionLabel={(o) => `${o.dc_number}${o.supplier_name ? ` · ${o.supplier_name}` : ''}`}
+					isOptionEqualToValue={(a, b) => a.id === b.id}
 					value={deliveryChallans.find((c) => c.id === deliveryChallanId) ?? null}
 					onChange={(_, v) => setDeliveryChallanId(v?.id ?? null)}
 					renderInput={(p) => (
@@ -647,10 +1086,28 @@ export function ReceiveMaterialDialog({
 	assignment: JobWorkAssignment | null;
 	onClose: () => void;
 }) {
-	const { data: warehouses = [] } = useWarehousesMinimal();
-	const { data: products = [] } = useProducts();
-	const { data: uoms = [] } = useUoms();
+	const {
+		data: rawWarehouses = [],
+		isLoading: warehousesLoading,
+		isError: warehousesError,
+		refetch: refetchWarehouses
+	} = useWarehousesMinimal();
+	const { data: rawProducts = [], isLoading: productsLoading, refetch: refetchProducts } = useProducts();
+	const { data: rawUoms = [], isLoading: uomsLoading, refetch: refetchUoms } = useUoms();
 	const create = useCreateReceipt();
+
+	const warehouses = useMemo(
+		() => (Array.isArray(rawWarehouses) ? (rawWarehouses as WhOpt[]) : []),
+		[rawWarehouses]
+	);
+	const products = useMemo(
+		() => (Array.isArray(rawProducts) ? (rawProducts as Product[]) : []),
+		[rawProducts]
+	);
+	const uoms = useMemo(
+		() => (Array.isArray(rawUoms) ? (rawUoms as UnitOfMeasure[]) : []),
+		[rawUoms]
+	);
 
 	const [warehouseId, setWarehouseId] = useState<number | null>(null);
 	const [productId, setProductId] = useState<number | null>(null);
@@ -663,9 +1120,11 @@ export function ReceiveMaterialDialog({
 	const [pullersUsed, setPullersUsed] = useState('0');
 	const [remarks, setRemarks] = useState('');
 
+	const assignmentId = assignment?.id ?? null;
+
 	useEffect(() => {
 		if (open && assignment) {
-			setWarehouseId(null);
+			setWarehouseId(warehouses.length === 1 ? warehouses[0].id : null);
 			setProductId(assignment.product_id ?? null);
 			setUomId(assignment.order_uom_id ?? null);
 			setReceiptDate(todayStr());
@@ -675,8 +1134,18 @@ export function ReceiveMaterialDialog({
 			setRollsUsed('0');
 			setPullersUsed('0');
 			setRemarks('');
+			refetchWarehouses();
+			refetchProducts();
+			refetchUoms();
 		}
-	}, [open, assignment]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, assignmentId]);
+
+	useEffect(() => {
+		if (open && assignmentId && warehouseId === null && warehouses.length === 1) {
+			setWarehouseId(warehouses[0].id);
+		}
+	}, [open, assignmentId, warehouseId, warehouses]);
 
 	if (!assignment) return null;
 
@@ -732,16 +1201,28 @@ export function ReceiveMaterialDialog({
 				are reconciled cumulatively once the assignment completes.
 			</Alert>
 
+			{!warehousesLoading && warehouses.length === 0 && (
+				<Alert severity="warning">
+					No active warehouses found. Create a warehouse in Inventory → Warehouses first.
+				</Alert>
+			)}
+
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<Autocomplete
-					options={warehouses as WhOpt[]}
+					options={warehouses}
+					loading={warehousesLoading}
+					noOptionsText={
+						warehousesError ? 'Could not load warehouses' : 'No active warehouses found'
+					}
 					getOptionLabel={(o) => `${o.code} · ${o.name}`}
-					value={(warehouses as WhOpt[]).find((wh) => wh.id === warehouseId) ?? null}
+					isOptionEqualToValue={(a, b) => a.id === b.id}
+					value={warehouses.find((wh) => wh.id === warehouseId) ?? null}
 					onChange={(_, v) => setWarehouseId(v?.id ?? null)}
 					renderInput={(p) => (
 						<TextField
 							{...p}
 							label="Receiving Warehouse *"
+							placeholder="Choose warehouse..."
 						/>
 					)}
 				/>
@@ -757,9 +1238,12 @@ export function ReceiveMaterialDialog({
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<Box className="sm:col-span-2">
 					<Autocomplete
-						options={products as Product[]}
+						options={products}
+						loading={productsLoading}
+						noOptionsText="No products found"
 						getOptionLabel={(o) => `${o.product_code ?? ''} · ${o.name}`}
-						value={(products as Product[]).find((p) => p.id === productId) ?? null}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						value={products.find((p) => p.id === productId) ?? null}
 						onChange={(_, v) => {
 							setProductId(v?.id ?? null);
 							if (v?.base_uom) setUomId(v.base_uom);
@@ -773,9 +1257,12 @@ export function ReceiveMaterialDialog({
 					/>
 				</Box>
 				<Autocomplete
-					options={uoms as UnitOfMeasure[]}
+					options={uoms}
+					loading={uomsLoading}
+					noOptionsText="No units found"
 					getOptionLabel={(o) => o.code}
-					value={(uoms as UnitOfMeasure[]).find((u) => u.id === uomId) ?? null}
+					isOptionEqualToValue={(a, b) => a.id === b.id}
+					value={uoms.find((u) => u.id === uomId) ?? null}
 					onChange={(_, v) => setUomId(v?.id ?? null)}
 					renderInput={(p) => (
 						<TextField
@@ -870,6 +1357,8 @@ export function JobSheetDialog({
 	const [sheetDate, setSheetDate] = useState(todayStr());
 	const [sheet, setSheet] = useState<JobWorkJobSheet | null>(null);
 
+	const stageId = stage?.id ?? null;
+
 	useEffect(() => {
 		if (open && stage) {
 			setSheet(stage.job_sheet ?? null);
@@ -877,7 +1366,8 @@ export function JobSheetDialog({
 			setZipEndType(stage.job_sheet?.zip_end_type ?? 'none');
 			setSheetDate(stage.job_sheet?.sheet_date ?? todayStr());
 		}
-	}, [open, stage]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, stageId]);
 
 	if (!stage) return null;
 
@@ -1049,7 +1539,12 @@ export function JobSheetDialog({
 
 /* ───────────────────────── 5. Create Worker Bill Wizard Dialog ───────────────────────── */
 export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-	const { data: workers = [] } = useJobWorkers();
+	const {
+		data: rawWorkers = [],
+		isLoading: workersLoading,
+		refetch: refetchWorkers
+	} = useJobWorkers();
+	const workers = useMemo(() => (Array.isArray(rawWorkers) ? rawWorkers : []), [rawWorkers]);
 	const create = useCreateBill();
 
 	const [workerId, setWorkerId] = useState<number | null>(null);
@@ -1058,6 +1553,7 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 	const [tdsPercent, setTdsPercent] = useState('0');
 	const [remarks, setRemarks] = useState('');
 	const [selectedIds, setSelectedIds] = useState<number[]>([]);
+	const syncedWorkerRef = useRef<number | null>(null);
 
 	const { data: unbilledReceipts = [], isLoading } = useJobWorkReceipts(
 		workerId ? { worker: workerId, unbilled: true } : { unbilled: true }
@@ -1076,12 +1572,23 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 			setTdsPercent('0');
 			setRemarks('');
 			setSelectedIds([]);
+			syncedWorkerRef.current = null;
+			refetchWorkers();
 		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open]);
 
 	useEffect(() => {
-		setSelectedIds(workerReceipts.map((r) => r.id));
-	}, [workerId, workerReceipts.length]);
+		if (!workerId) {
+			setSelectedIds([]);
+			syncedWorkerRef.current = null;
+			return;
+		}
+		if (!isLoading && syncedWorkerRef.current !== workerId) {
+			setSelectedIds(workerReceipts.map((r) => r.id));
+			syncedWorkerRef.current = workerId;
+		}
+	}, [workerId, isLoading, workerReceipts]);
 
 	const toggleId = (id: number) =>
 		setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -1115,6 +1622,8 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 		}
 	};
 
+	const activeWorkers = useMemo(() => workers.filter((w) => w.is_active), [workers]);
+
 	return (
 		<FormDialog
 			open={open}
@@ -1128,14 +1637,18 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<Box className="sm:col-span-2">
 					<Autocomplete
-						options={workers.filter((w) => w.is_active)}
+						options={activeWorkers}
+						loading={workersLoading}
+						noOptionsText="No active job workers found"
 						getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.gst_number ? ` · GST ${o.gst_number}` : ''}`}
-						value={workers.find((w) => w.id === workerId) ?? null}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						value={activeWorkers.find((w) => w.id === workerId) ?? null}
 						onChange={(_, v) => setWorkerId(v?.id ?? null)}
 						renderInput={(p) => (
 							<TextField
 								{...p}
 								label="Select Job Worker *"
+								placeholder="Pick a job worker to bill..."
 							/>
 						)}
 					/>

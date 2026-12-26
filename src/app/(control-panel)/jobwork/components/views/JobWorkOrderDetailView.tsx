@@ -362,6 +362,215 @@ function JobWorkOrderDetailView() {
 				</div>
 			</Paper>
 
+			{/* Guided Next-Step Action Banner so clients & operators never get confused */}
+			{order.status !== 'cancelled' &&
+				(() => {
+					const activeStage = order.stages.find((s) => s.status === 'ready' || s.status === 'in_progress');
+					const activeAssigns = (activeStage?.assignments ?? []).filter((a) => a.status !== 'cancelled');
+					const needsIssue = activeAssigns.find(
+						(a) => (a.status === 'open' || a.status === 'partial') && a.issues_count === 0
+					);
+					const needsReceive = activeAssigns.find(
+						(a) => (a.status === 'open' || a.status === 'partial') && a.issues_count > 0
+					);
+					const allReceived =
+						activeAssigns.length > 0 && activeAssigns.every((a) => a.status === 'received');
+
+					let stepNum = 1;
+					let headline = '';
+					let detail = '';
+					let actionEl: React.ReactNode = null;
+
+					if (order.status === 'completed') {
+						stepNum = 6;
+						headline = 'All stages finished — Ready for Worker Bill Passing';
+						detail = 'Review received quantities, deduct any shortages, and generate/pay Worker Bills.';
+						actionEl = (
+							<Button
+								size="small"
+								variant="contained"
+								color="success"
+								component={Link}
+								to={`/apps/jobwork/operations?tab=bills&order=${order.id}`}
+								startIcon={<FuseSvgIcon size={15}>lucide:receipt</FuseSvgIcon>}
+								sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+							>
+								Go to Worker Bills
+							</Button>
+						);
+					} else if (activeStage && activeAssigns.length === 0) {
+						stepNum = 2;
+						headline = `Next Step: Assign a Job Worker to "${activeStage.category_name}"`;
+						detail =
+							'Optionally generate a Cutting Job Sheet first, then assign one or more job workers to this active stage.';
+						actionEl = perms.editOrder ? (
+							<Stack
+								direction="row"
+								spacing={1}
+								flexWrap="wrap"
+								useFlexGap
+							>
+								{!activeStage.job_sheet && (
+									<Button
+										size="small"
+										variant="outlined"
+										color="secondary"
+										onClick={() => openStage('sheet', activeStage)}
+										startIcon={<FuseSvgIcon size={15}>lucide:scissors</FuseSvgIcon>}
+										sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+									>
+										1. Cutting Sheet (optional)
+									</Button>
+								)}
+								<Button
+									size="small"
+									variant="contained"
+									onClick={() => openStage('assign', activeStage)}
+									startIcon={<FuseSvgIcon size={15}>lucide:user-plus</FuseSvgIcon>}
+									sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+								>
+									Assign Worker Now
+								</Button>
+							</Stack>
+						) : null;
+					} else if (activeStage && needsIssue) {
+						stepNum = 3;
+						headline = `Next Step: Issue Raw Materials (Outward DC) to ${needsIssue.worker_name}`;
+						detail = `Stage "${activeStage.category_name}" is assigned. Dispatch raw materials from a warehouse to deduct stock and generate an Outward DC.`;
+						actionEl = perms.editOrder ? (
+							<Button
+								size="small"
+								variant="contained"
+								onClick={() => setIssueTarget({ assignment: needsIssue, sheet: activeStage.job_sheet })}
+								startIcon={<FuseSvgIcon size={15}>lucide:truck</FuseSvgIcon>}
+								sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+							>
+								Issue Material DC
+							</Button>
+						) : null;
+					} else if (activeStage && needsReceive) {
+						stepNum = 4;
+						headline = `Next Step: Receive Output (Inward DC) from ${needsReceive.worker_name}`;
+						detail = `Materials have been issued for "${activeStage.category_name}". Record good, waste, and rejected output when the worker returns processed goods.`;
+						actionEl = perms.editOrder ? (
+							<Button
+								size="small"
+								variant="contained"
+								color="info"
+								onClick={() => setReceiveTarget(needsReceive)}
+								startIcon={<FuseSvgIcon size={15}>lucide:package-check</FuseSvgIcon>}
+								sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+							>
+								Receive Output DC
+							</Button>
+						) : null;
+					} else if (activeStage && allReceived) {
+						stepNum = 5;
+						headline = `Next Step: Confirm "${activeStage.category_name}" Finished`;
+						detail =
+							'All worker assignments on this stage are received. Confirm completion to unlock the next production stage.';
+						actionEl = perms.confirmStage ? (
+							<Button
+								size="small"
+								variant="contained"
+								color="success"
+								onClick={() => openStage('confirm', activeStage)}
+								startIcon={<FuseSvgIcon size={15}>lucide:check-circle-2</FuseSvgIcon>}
+								sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+							>
+								Confirm Stage Finished
+							</Button>
+						) : null;
+					}
+
+					if (!headline) return null;
+
+					const flowSteps = [
+						{ n: 1, label: 'Cutting Sheet' },
+						{ n: 2, label: 'Assign Worker' },
+						{ n: 3, label: 'Issue Material DC' },
+						{ n: 4, label: 'Receive Output DC' },
+						{ n: 5, label: 'Confirm Stage' },
+						{ n: 6, label: 'Worker Bill' }
+					];
+
+					return (
+						<Paper
+							variant="outlined"
+							sx={{
+								p: 2,
+								borderRadius: 3,
+								borderColor: order.status === 'completed' ? 'success.main' : 'primary.main',
+								bgcolor: (theme) =>
+									order.status === 'completed'
+										? theme.palette.mode === 'dark'
+											? 'rgba(34,197,94,0.08)'
+											: 'rgba(34,197,94,0.05)'
+										: theme.palette.mode === 'dark'
+											? 'rgba(59,130,246,0.08)'
+											: 'rgba(59,130,246,0.04)'
+							}}
+						>
+							<Stack
+								direction={{ xs: 'column', md: 'row' }}
+								spacing={1.5}
+								justifyContent="space-between"
+								alignItems={{ xs: 'flex-start', md: 'center' }}
+							>
+								<Box>
+									<Stack
+										direction="row"
+										spacing={0.75}
+										alignItems="center"
+										flexWrap="wrap"
+										useFlexGap
+										sx={{ mb: 0.75 }}
+									>
+										{flowSteps.map((fs, i) => (
+											<Stack
+												key={fs.n}
+												direction="row"
+												spacing={0.5}
+												alignItems="center"
+											>
+												<Chip
+													size="small"
+													label={`${fs.n}. ${fs.label}`}
+													color={
+														fs.n === stepNum
+															? 'primary'
+															: fs.n < stepNum
+																? 'success'
+																: 'default'
+													}
+													variant={fs.n === stepNum ? 'filled' : 'outlined'}
+													sx={{ height: 22, fontSize: 11, fontWeight: fs.n === stepNum ? 700 : 500 }}
+												/>
+												{i < flowSteps.length - 1 && (
+													<Typography
+														variant="caption"
+														color="text.disabled"
+													>
+														→
+													</Typography>
+												)}
+											</Stack>
+										))}
+									</Stack>
+									<Typography sx={{ fontWeight: 700, fontSize: 14.5 }}>{headline}</Typography>
+									<Typography
+										variant="caption"
+										color="text.secondary"
+									>
+										{detail}
+									</Typography>
+								</Box>
+								{actionEl}
+							</Stack>
+						</Paper>
+					);
+				})()}
+
 			<Typography sx={{ fontWeight: 700, fontSize: 18, mt: 1 }}>Process Stages & Worker Execution</Typography>
 			<Stack spacing={1.5}>
 				{order.stages.map((s) => (
