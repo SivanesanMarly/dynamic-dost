@@ -198,12 +198,20 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 		}
 	};
 
+	const canSubmit =
+		Number(forJob) > 0 &&
+		total <= remaining &&
+		rows.length > 0 &&
+		rows.some((r) => !r.skip) &&
+		!rows.some((r) => r.skip && r.skipType === 'other' && !r.skipReason.trim());
+
 	return (
 		<FormDialog
 			open={open}
 			title={`Create job work – ${line.product_name}`}
 			submitLabel="Create job work order"
 			saving={isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="lg"
@@ -237,7 +245,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
 				/>
 				<TextField
-					label="Order date *"
+					label="Order date"
 					type="date"
 					required
 					value={orderDate}
@@ -263,6 +271,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 					multiple
 					loading={membersLoading}
 					noOptionsText="No team members found"
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 					options={members}
 					value={selectedMembers}
 					onChange={(_, val) => setSelectedMembers(val)}

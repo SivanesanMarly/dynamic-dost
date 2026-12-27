@@ -73,8 +73,9 @@ a[role=button] {
     z-index: 9999;
 }
 
-.MuiPopover-root {
-    z-index: 10040;
+.MuiPopover-root,
+.MuiMenu-root {
+    z-index: 10040 !important;
 }
 
 .MuiPopper-root,
@@ -84,6 +85,10 @@ a[role=button] {
 
 .MuiTooltip-popper {
     z-index: 10060 !important;
+}
+
+.notistack-SnackbarContainer {
+    z-index: 10100 !important;
 }
 
 /* Medium Devices, Desktops Only */

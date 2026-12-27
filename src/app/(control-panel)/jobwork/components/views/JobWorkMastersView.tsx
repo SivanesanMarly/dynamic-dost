@@ -308,7 +308,15 @@ function RatesTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }) 
 		},
 		{
 			header: 'Rate',
-			render: (r) => `₹ ${fmt(r.rate, 4)}${r.uom_code ? ` / ${r.uom_code}` : ''}`,
+			render: (r) => (
+				<Typography
+					variant="body2"
+					sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}
+				>
+					₹ {fmt(r.rate, 4)}
+					{r.uom_code ? ` / ${r.uom_code}` : ''}
+				</Typography>
+			),
 			align: 'right'
 		},
 		{ header: 'From', render: (r) => fmtDate(r.effective_date) },

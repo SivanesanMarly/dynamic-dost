@@ -64,21 +64,30 @@ function JwtAuthProvider(props: FuseAuthProviderComponentProps) {
 	useEffect(() => {
 		const attemptAutoLogin = async () => {
 			const accessToken = tokenStorageValue;
-			const savedCompanyId = localStorage.getItem('company_id');
+			const rawSavedCompanyId = localStorage.getItem('company_id');
+			const savedCompanyId =
+				rawSavedCompanyId && /^\d+$/.test(rawSavedCompanyId) ? rawSavedCompanyId : null;
 
 			if (isTokenValid(accessToken)) {
 				try {
 					const response = await authSignInWithToken(accessToken, savedCompanyId ?? undefined);
 					const userData = normalizeUser(await response.json());
 
-					if (!savedCompanyId && userData.companies.length > 0) {
-						localStorage.setItem('company_id', String(userData.companies[0].id));
+					const validCompanyIds = new Set((userData.companies ?? []).map((c) => String(c.id)));
+					const resolvedCompanyId =
+						(savedCompanyId && validCompanyIds.has(savedCompanyId) ? savedCompanyId : null) ??
+						(userData.default_company?.id ? String(userData.default_company.id) : null) ??
+						(userData.companies?.[0]?.id ? String(userData.companies[0].id) : null);
+
+					if (resolvedCompanyId) {
+						localStorage.setItem('company_id', resolvedCompanyId);
+					} else {
+						localStorage.removeItem('company_id');
 					}
 
 					setGlobalHeaders({
 						Authorization: `Bearer ${accessToken}`,
-						// 'X-Company-ID': String(userData.default_company?.id)
-						'X-Company-ID': String(savedCompanyId) || String(userData.companies[0]?.id)
+						...(resolvedCompanyId ? { 'X-Company-ID': resolvedCompanyId } : {})
 					});
 					return userData;
 				} catch (error) {
@@ -129,14 +138,19 @@ function JwtAuthProvider(props: FuseAuthProviderComponentProps) {
 				});
 				setTokenStorageValue(session.access_token);
 
-				if (session?.user?.default_company?.id) {
-					localStorage.setItem('company_id', String(session.user.default_company.id));
+				const resolvedCompanyId =
+					(session?.user?.default_company?.id ? String(session.user.default_company.id) : null) ??
+					(session?.user?.companies?.[0]?.id ? String(session.user.companies[0].id) : null);
+
+				if (resolvedCompanyId) {
+					localStorage.setItem('company_id', resolvedCompanyId);
+				} else {
+					localStorage.removeItem('company_id');
 				}
 
 				setGlobalHeaders({
 					Authorization: `Bearer ${session.access_token}`,
-					// 'X-Company-ID': String(session.user.default_company?.id)
-					'X-Company-ID': String(session.user.default_company.id)
+					...(resolvedCompanyId ? { 'X-Company-ID': resolvedCompanyId } : {})
 				});
 				// Clear stale query cache so dashboard re-fetches with new auth headers
 				queryClient.clear();

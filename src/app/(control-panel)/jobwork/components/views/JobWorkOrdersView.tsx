@@ -291,9 +291,10 @@ function JobWorkOrdersView() {
 					<KpiTile
 						label="Pending Bills"
 						value={fmtCurrency(
-							Number(dash.operations.draft_bills_payable) + Number(dash.operations.approved_bills_payable)
+							Number(dash.operations.draft_bills_payable) + Number(dash.operations.approved_bills_payable),
+							0
 						)}
-						hint={`${fmtCurrency(dash.operations.paid_bills_total)} settled`}
+						hint={`${fmtCurrency(dash.operations.paid_bills_total, 0)} settled`}
 						icon="lucide:receipt"
 						color="#d97706"
 						tint="rgba(217, 119, 6, 0.12)"

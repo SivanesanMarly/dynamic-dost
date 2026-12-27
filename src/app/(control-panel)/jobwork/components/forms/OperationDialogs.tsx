@@ -22,9 +22,11 @@ import {
 } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 import Link from '@fuse/core/Link';
+import { useQuery } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { useNavigate } from 'react-router';
-import { useWarehousesMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
+import { bomApi } from '@/app/(control-panel)/bom/api/services/bomApi';
+import { useWarehousesMinimal, useWarehouseStockSummary } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
 import { useProducts } from '@/app/(control-panel)/products/api/hooks/useProducts';
 import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
 import { useJobWorkDCPage } from '@/app/(control-panel)/delivery/api/hooks/useDelivery';
@@ -186,6 +188,9 @@ export function AssignWorkerDialog({
 	};
 
 	const estCost = Number(qty || 0) * Number(rate || 0);
+	const qtyNum = Number(qty || 0);
+	const qtyExceeds = remaining > 0 ? qtyNum > remaining : qtyNum > 0;
+	const canSubmit = Boolean(workerId && typeId && qtyNum > 0 && qtyNum <= remaining);
 
 	return (
 		<FormDialog
@@ -193,6 +198,7 @@ export function AssignWorkerDialog({
 			title={`Assign Worker — ${stage.category_name}`}
 			submitLabel="Assign worker"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="sm"
@@ -201,6 +207,13 @@ export function AssignWorkerDialog({
 				Planned: <b>{fmtQty(planned)} {stage.uom_code ?? order?.uom_code ?? ''}</b> · Already assigned:{' '}
 				<b>{fmtQty(alreadyAssigned)}</b> · Remaining: <b>{fmtQty(remaining)}</b>
 			</Alert>
+
+			{remaining <= 0 && (
+				<Alert severity="warning">
+					Full planned quantity for this stage is already assigned. Edit the stage planned quantity if you
+					need to assign more.
+				</Alert>
+			)}
 
 			{!workersLoading && eligibleWorkers.length === 0 && (
 				<Alert
@@ -291,8 +304,14 @@ export function AssignWorkerDialog({
 					label={`Assigned Quantity (${stage.uom_code ?? order?.uom_code ?? ''}) *`}
 					type="number"
 					value={qty}
+					error={qtyExceeds}
+					helperText={
+						qtyExceeds
+							? `Max assignable for this stage is ${fmtQty(remaining)}`
+							: `Remaining: ${fmtQty(remaining)}`
+					}
 					onChange={(e) => setQty(e.target.value)}
-					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+					slotProps={{ htmlInput: { min: 0, max: remaining, step: '0.0001' } }}
 				/>
 				<TextField
 					label="Rate (₹ / unit)"
@@ -502,6 +521,9 @@ export function QuickAssignWorkerDialog({
 	};
 
 	const estCost = Number(qty || 0) * Number(rate || 0);
+	const qtyNum = Number(qty || 0);
+	const qtyExceeds = Boolean(activeStage && (remaining > 0 ? qtyNum > remaining : qtyNum > 0));
+	const canSubmit = Boolean(activeStage && workerId && typeId && qtyNum > 0 && qtyNum <= remaining);
 
 	return (
 		<FormDialog
@@ -509,6 +531,7 @@ export function QuickAssignWorkerDialog({
 			title="Assign Job Worker"
 			submitLabel="Assign worker"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="sm"
@@ -547,6 +570,12 @@ export function QuickAssignWorkerDialog({
 						</b>{' '}
 						· Remaining: <b>{fmtQty(remaining)}</b>
 					</Alert>
+
+					{remaining <= 0 && (
+						<Alert severity="warning">
+							Full planned quantity for this stage is already assigned.
+						</Alert>
+					)}
 
 					<Autocomplete
 						options={eligibleWorkers}
@@ -589,8 +618,14 @@ export function QuickAssignWorkerDialog({
 							label={`Assigned Qty (${activeStage.uom_code ?? orderDetail?.uom_code ?? ''}) *`}
 							type="number"
 							value={qty}
+							error={qtyExceeds}
+							helperText={
+								qtyExceeds
+									? `Max assignable for this stage is ${fmtQty(remaining)}`
+									: `Remaining: ${fmtQty(remaining)}`
+							}
 							onChange={(e) => setQty(e.target.value)}
-							slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+							slotProps={{ htmlInput: { min: 0, max: remaining, step: '0.0001' } }}
 						/>
 						<TextField
 							label="Rate (₹ / unit)"
@@ -723,12 +758,112 @@ export function IssueMaterialDialog({
 	const [deliveryChallanId, setDeliveryChallanId] = useState<number | null>(null);
 	const [remarks, setRemarks] = useState('');
 	const [lines, setLines] = useState<IssueLineForm[]>([{ ...EMPTY_ISSUE_LINE }]);
+	const [formError, setFormError] = useState<string | null>(null);
+
+	const pickDefaultWarehouse = (list: WhOpt[]) =>
+		list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ?? list[0]?.id ?? null;
+
+	const {
+		data: rawWhStock = [],
+		isLoading: stockLoading,
+		refetch: refetchWhStock
+	} = useWarehouseStockSummary(open ? warehouseId : null);
+
+	// Fetch the active BOM for THIS specific assignment row's product so only its raw materials appear
+	const { data: bomPage, isLoading: bomLoading } = useQuery({
+		queryKey: ['jobwork', 'issue-bom', assignment?.product_id ?? 0],
+		queryFn: () => bomApi.getBOMsList({ item: assignment!.product_id, is_active: true, page_size: 5 }),
+		enabled: open && !!assignment?.product_id
+	});
+
+	const activeBom = useMemo(() => {
+		const list = bomPage?.results ?? [];
+		return list.find((b) => b.is_active) ?? list[0] ?? null;
+	}, [bomPage]);
+
+	const inStockRows = useMemo(
+		() => (Array.isArray(rawWhStock) ? rawWhStock.filter((s) => Number(s.quantity) > 0) : []),
+		[rawWhStock]
+	);
+
+	const [customMode, setCustomMode] = useState(false);
+
+	const stockByProduct = useMemo(() => {
+		const map = new Map<
+			number,
+			{ qty: number; uom: number; uom_code: string; product_name: string; product_code: string }
+		>();
+		for (const row of inStockRows) {
+			const q = Number(row.quantity);
+			const existing = map.get(row.product);
+			if (!existing || q > existing.qty) {
+				map.set(row.product, {
+					qty: q,
+					uom: row.uom,
+					uom_code: row.uom_code,
+					product_name: row.product_name,
+					product_code: row.product_code
+				});
+			}
+		}
+		return map;
+	}, [inStockRows]);
+
+	const stockByProductUom = useMemo(() => {
+		const map = new Map<string, number>();
+		for (const row of inStockRows) {
+			map.set(`${row.product}:${row.uom}`, Number(row.quantity));
+		}
+		return map;
+	}, [inStockRows]);
+
+	const stockedUomsByProduct = useMemo(() => {
+		const map = new Map<number, UnitOfMeasure[]>();
+		for (const row of inStockRows) {
+			const matchedUom = uoms.find((u) => u.id === row.uom);
+			if (!matchedUom) continue;
+			const list = map.get(row.product) ?? [];
+			if (!list.some((u) => u.id === matchedUom.id)) {
+				list.push(matchedUom);
+				map.set(row.product, list);
+			}
+		}
+		return map;
+	}, [inStockRows, uoms]);
+
+	// IDs belonging specifically to THIS row: its Cutting Job Sheet lines, its active BOM raw materials, and its own WIP item
+	const rowSpecificProductIds = useMemo(() => {
+		const ids = new Set<number>();
+		for (const l of jobSheet?.lines ?? []) {
+			if (l.product) ids.add(l.product);
+		}
+		for (const bi of activeBom?.bom_items ?? []) {
+			if (bi.raw_material) ids.add(bi.raw_material);
+		}
+		if (assignment?.product_id) {
+			ids.add(assignment.product_id);
+		}
+		return ids;
+	}, [jobSheet, activeBom, assignment?.product_id]);
+
+	// Strictly show ONLY THIS row's materials that are currently in stock in the selected warehouse
+	const materialOptions = useMemo(() => {
+		if (!warehouseId) return [];
+		const inStock = products.filter((p) => stockByProduct.has(p.id));
+		if (rowSpecificProductIds.size === 0) return inStock;
+		const rowMatched = inStock.filter((p) => rowSpecificProductIds.has(p.id));
+		// If this row's BOM/WIP items exist in stock in this warehouse, restrict strictly to them;
+		// only if the product has no BOM at all AND isn't stocked here, fall back to warehouse stock.
+		const hasBomOrSheet = (jobSheet?.lines?.length ?? 0) > 0 || (activeBom?.bom_items?.length ?? 0) > 0;
+		return hasBomOrSheet ? rowMatched : rowMatched.length > 0 ? rowMatched : inStock;
+	}, [products, warehouseId, stockByProduct, rowSpecificProductIds, jobSheet, activeBom]);
 
 	const assignmentId = assignment?.id ?? null;
+	const autoFilledKeyRef = useRef<string | null>(null);
 
 	useEffect(() => {
 		if (open && assignment) {
-			setWarehouseId(warehouses.length === 1 ? warehouses[0].id : null);
+			setWarehouseId(pickDefaultWarehouse(warehouses));
 			setIssueDate(todayStr());
 			setExpectedReturnDate(assignment.due_date ?? '');
 			setTransportName('');
@@ -737,56 +872,166 @@ export function IssueMaterialDialog({
 			setDriverName('');
 			setDeliveryChallanId(null);
 			setRemarks('');
-			setLines([{ ...EMPTY_ISSUE_LINE }]);
+			setLines([]);
+			setCustomMode(false);
+			setFormError(null);
+			autoFilledKeyRef.current = null;
 			refetchWarehouses();
 			refetchProducts();
 			refetchUoms();
+		} else if (!open) {
+			autoFilledKeyRef.current = null;
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open, assignmentId]);
 
-	// Auto-select single warehouse if loaded after dialog opens
+	// Auto-select default warehouse (prefer MAIN) once warehouses finish loading
 	useEffect(() => {
-		if (open && assignmentId && warehouseId === null && warehouses.length === 1) {
-			setWarehouseId(warehouses[0].id);
+		if (open && assignmentId && warehouseId === null && warehouses.length > 0) {
+			setWarehouseId(pickDefaultWarehouse(warehouses));
 		}
 	}, [open, assignmentId, warehouseId, warehouses]);
+
+	// Refresh stock summary whenever warehouse changes while dialog is open
+	useEffect(() => {
+		if (open && warehouseId) {
+			refetchWhStock();
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, warehouseId]);
+
+	// Auto-populate ONLY this particular row's exact in-stock BOM / Job Sheet / WIP items when opened or warehouse changes
+	useEffect(() => {
+		if (!open || !assignment || !warehouseId || stockLoading || bomLoading) return;
+		const fillKey = `${assignment.id}:${warehouseId}:${activeBom?.id ?? 0}:${jobSheet?.id ?? 0}`;
+		if (autoFilledKeyRef.current === fillKey) return;
+
+		const assignedQty = Number(assignment.assigned_qty || 0);
+		const prefilled: IssueLineForm[] = [];
+
+		// 1. Prefer Cutting Job Sheet lines for this stage if stocked in selected warehouse
+		if (jobSheet && jobSheet.lines.length > 0) {
+			for (const l of jobSheet.lines) {
+				const stocked = stockByProduct.get(l.product);
+				if (!stocked) continue;
+				const req = Number(l.required_qty || 0);
+				const safeQty = req > 0 ? Math.min(req, stocked.qty) : stocked.qty;
+				prefilled.push({
+					product: l.product,
+					uom: stocked.uom,
+					qty: String(Number(safeQty.toFixed(4))),
+					rolls_issued: '0',
+					pullers_issued: '0',
+					deduction_rate: '0'
+				});
+			}
+		}
+
+		// 2. Otherwise pre-fill from THIS row's active BOM raw materials stocked in selected warehouse
+		if (prefilled.length === 0 && activeBom && activeBom.bom_items.length > 0) {
+			for (const bi of activeBom.bom_items) {
+				const stocked = stockByProduct.get(bi.raw_material);
+				if (!stocked) continue;
+				const perUnit = Number(bi.weight_grams || 0);
+				const needed = perUnit > 0 && assignedQty > 0 ? perUnit * assignedQty : 1;
+				const safeQty = Math.min(needed, stocked.qty);
+				prefilled.push({
+					product: bi.raw_material,
+					uom: stocked.uom,
+					qty: String(Number(safeQty.toFixed(4))),
+					rolls_issued: '0',
+					pullers_issued: '0',
+					deduction_rate: '0'
+				});
+			}
+		}
+
+		// 3. Otherwise if THIS row's own product is stocked here (e.g. WIP warehouse for next stage), pre-fill it
+		if (prefilled.length === 0 && assignment.product_id) {
+			const selfStock = stockByProduct.get(assignment.product_id);
+			if (selfStock) {
+				const safeQty = assignedQty > 0 ? Math.min(assignedQty, selfStock.qty) : selfStock.qty;
+				prefilled.push({
+					product: assignment.product_id,
+					uom: selfStock.uom,
+					qty: String(Number(safeQty.toFixed(4))),
+					rolls_issued: '0',
+					pullers_issued: '0',
+					deduction_rate: '0'
+				});
+			}
+		}
+
+		setLines(prefilled);
+		setCustomMode(false);
+		autoFilledKeyRef.current = fillKey;
+	}, [open, assignment, warehouseId, stockLoading, bomLoading, jobSheet, activeBom, stockByProduct]);
 
 	if (!assignment) return null;
 
 	const fillFromSheet = () => {
 		if (!jobSheet || !jobSheet.lines.length) return;
-		const mapped: IssueLineForm[] = jobSheet.lines.map((l) => {
-			const prod = products.find((p) => p.id === l.product);
-			const matchedUom =
-				uoms.find((u) => u.code?.toLowerCase() === l.uom?.toLowerCase()) ??
-				uoms.find((u) => u.id === prod?.base_uom);
-			return {
+		setFormError(null);
+		const inStockLines: IssueLineForm[] = [];
+		let skippedCount = 0;
+		for (const l of jobSheet.lines) {
+			const stocked = stockByProduct.get(l.product);
+			if (!stocked) {
+				skippedCount += 1;
+				continue;
+			}
+			const reqQty = Number(l.required_qty || 0);
+			const safeQty = reqQty > 0 ? Math.min(reqQty, stocked.qty) : stocked.qty;
+			inStockLines.push({
 				product: l.product,
-				uom: matchedUom?.id ?? null,
-				qty: String(l.required_qty),
+				uom: stocked.uom,
+				qty: String(safeQty),
 				rolls_issued: '0',
 				pullers_issued: '0',
 				deduction_rate: '0'
-			};
-		});
-		setLines(mapped);
-		enqueueSnackbar(`Populated ${mapped.length} BOM line(s) from Cutting Job Sheet`, { variant: 'info' });
+			});
+		}
+		if (inStockLines.length === 0) {
+			enqueueSnackbar(
+				`None of the Cutting Job Sheet BOM items have stock in ${selectedWarehouseObj?.name ?? 'this warehouse'}. Try switching Source Warehouse (e.g. MAIN).`,
+				{ variant: 'info' }
+			);
+			return;
+		}
+		setLines(inStockLines);
+		enqueueSnackbar(
+			skippedCount > 0
+				? `Populated ${inStockLines.length} in-stock BOM line(s) (${skippedCount} BOM item(s) had 0 stock in this warehouse).`
+				: `Populated ${inStockLines.length} BOM line(s) from Cutting Job Sheet`,
+			{ variant: 'info' }
+		);
 	};
 
-	const updateLine = (idx: number, patch: Partial<IssueLineForm>) =>
+	const updateLine = (idx: number, patch: Partial<IssueLineForm>) => {
+		setFormError(null);
 		setLines((prev) => prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)));
+	};
+
+	// Track cumulative requested qty per (product, uom) across lines so duplicate rows cannot exceed stock
+	const requestedByProductUom = new Map<string, number>();
+	for (const l of lines) {
+		if (l.product && l.uom && Number(l.qty) > 0) {
+			const k = `${l.product}:${l.uom}`;
+			requestedByProductUom.set(k, (requestedByProductUom.get(k) ?? 0) + Number(l.qty));
+		}
+	}
+
+	const validLines = lines.filter((l) => l.product && l.uom && Number(l.qty) > 0);
+	const hasInsufficientLine = validLines.some((l) => {
+		const avail = stockByProductUom.get(`${l.product}:${l.uom}`) ?? 0;
+		const totalReq = requestedByProductUom.get(`${l.product}:${l.uom}`) ?? 0;
+		return totalReq > avail;
+	});
+	const canSubmit = Boolean(warehouseId && !stockLoading && validLines.length > 0 && !hasInsufficientLine);
 
 	const submit = async () => {
-		if (!warehouseId) {
-			enqueueSnackbar('Select source warehouse', { variant: 'warning' });
-			return;
-		}
-		const validLines = lines.filter((l) => l.product && l.uom && Number(l.qty) > 0);
-		if (!validLines.length) {
-			enqueueSnackbar('Add at least one raw material line with positive quantity', { variant: 'warning' });
-			return;
-		}
+		setFormError(null);
+		if (!canSubmit || !warehouseId) return;
 		try {
 			await create.mutateAsync({
 				assignment: assignment.id,
@@ -811,11 +1056,14 @@ export function IssueMaterialDialog({
 			enqueueSnackbar('Outward Material Issue DC posted & stock deducted', { variant: 'success' });
 			onClose();
 		} catch (e) {
-			await fail(e);
+			const msg = await getErrorMessage(e);
+			setFormError(msg);
+			enqueueSnackbar(msg, { variant: 'error' });
 		}
 	};
 
 	const hasNoMaterialSelected = lines.every((l) => !l.product);
+	const selectedWarehouseObj = warehouses.find((w) => w.id === warehouseId) ?? null;
 
 	return (
 		<FormDialog
@@ -823,17 +1071,28 @@ export function IssueMaterialDialog({
 			title={`Issue Material (Outward DC) — ${assignment.worker_name}`}
 			submitLabel="Post Issue DC"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="md"
 		>
 			<Alert severity="info">
-				Order <b>{assignment.order_number}</b> · Stage <b>{assignment.stage_name}</b> · Assigned:{' '}
+				Order <b>{assignment.order_number}</b> · Item <b>{assignment.product_name}</b> · Stage{' '}
+				<b>{assignment.stage_name}</b> · Assigned:{' '}
 				<b>
 					{fmtQty(assignment.assigned_qty)} {assignment.uom_code}
-				</b>{' '}
-				({assignment.job_type_name}). Stock will be deducted atomically from the selected warehouse.
+				</b>
+				. Pre-loaded with only this item’s available materials from the selected warehouse.
 			</Alert>
+
+			{formError && (
+				<Alert
+					severity="error"
+					onClose={() => setFormError(null)}
+				>
+					{formError}
+				</Alert>
+			)}
 
 			{!warehousesLoading && warehouses.length === 0 && (
 				<Alert severity="warning">
@@ -845,13 +1104,17 @@ export function IssueMaterialDialog({
 				<Autocomplete
 					options={warehouses}
 					loading={warehousesLoading}
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 					noOptionsText={
 						warehousesError ? 'Could not load warehouses' : 'No active warehouses found'
 					}
 					getOptionLabel={(o) => `${o.code} · ${o.name}`}
 					isOptionEqualToValue={(a, b) => a.id === b.id}
-					value={warehouses.find((w) => w.id === warehouseId) ?? null}
-					onChange={(_, v) => setWarehouseId(v?.id ?? null)}
+					value={selectedWarehouseObj}
+					onChange={(_, v) => {
+						setFormError(null);
+						setWarehouseId(v?.id ?? null);
+					}}
 					renderInput={(p) => (
 						<TextField
 							{...p}
@@ -876,6 +1139,38 @@ export function IssueMaterialDialog({
 				/>
 			</div>
 
+			{warehouseId && (stockLoading || bomLoading) && (
+				<Alert severity="info">
+					Loading default materials for <b>{assignment.product_name}</b> from{' '}
+					<b>{selectedWarehouseObj?.name ?? 'selected warehouse'}</b>…
+				</Alert>
+			)}
+
+			{warehouseId && !stockLoading && !bomLoading && lines.length === 0 && (
+				<Alert
+					severity="warning"
+					action={
+						materialOptions.length > 0 && !customMode ? (
+							<Button
+								size="small"
+								color="inherit"
+								onClick={() => {
+									setCustomMode(true);
+									setLines([{ ...EMPTY_ISSUE_LINE }]);
+								}}
+								sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+							>
+								Add manually
+							</Button>
+						) : undefined
+					}
+				>
+					None of the default materials for <b>{assignment.product_name}</b> are currently in stock in{' '}
+					<b>{selectedWarehouseObj?.name ?? 'this warehouse'}</b>. Switch Source Warehouse (e.g. MAIN for raw
+					materials or WIP for semi-finished stock).
+				</Alert>
+			)}
+
 			<Stack
 				direction="row"
 				justifyContent="space-between"
@@ -883,7 +1178,30 @@ export function IssueMaterialDialog({
 				flexWrap="wrap"
 				gap={1}
 			>
-				<Typography sx={{ fontWeight: 700, fontSize: 14 }}>Raw Materials Issued</Typography>
+				<Stack
+					direction="row"
+					spacing={1}
+					alignItems="center"
+					flexWrap="wrap"
+				>
+					<Typography sx={{ fontWeight: 700, fontSize: 14 }}>Default Materials for This Job Order</Typography>
+					{activeBom?.bom_code && (
+						<Chip
+							size="small"
+							color="primary"
+							variant="outlined"
+							label={`BOM ${activeBom.bom_code}`}
+						/>
+					)}
+					{warehouseId && !stockLoading && !bomLoading && lines.length > 0 && (
+						<Chip
+							size="small"
+							color="success"
+							variant="outlined"
+							label={`${lines.length} auto-selected from ${selectedWarehouseObj?.code ?? ''}`}
+						/>
+					)}
+				</Stack>
 				<Stack
 					direction="row"
 					spacing={1}
@@ -893,129 +1211,249 @@ export function IssueMaterialDialog({
 							size="small"
 							variant={hasNoMaterialSelected ? 'contained' : 'outlined'}
 							color="secondary"
+							disabled={!warehouseId || stockLoading}
 							onClick={fillFromSheet}
 							startIcon={<FuseSvgIcon size={15}>lucide:sparkles</FuseSvgIcon>}
 							sx={{ textTransform: 'none' }}
 						>
-							Fill from Cutting Job Sheet ({jobSheet.lines.length})
+							Reset from Job Sheet ({jobSheet.lines.length})
 						</Button>
 					)}
-					<Button
-						size="small"
-						variant="outlined"
-						onClick={() => setLines((prev) => [...prev, { ...EMPTY_ISSUE_LINE }])}
-						startIcon={<FuseSvgIcon size={15}>lucide:plus</FuseSvgIcon>}
-						sx={{ textTransform: 'none' }}
-					>
-						Add line
-					</Button>
+					{warehouseId && materialOptions.length > 0 && (
+						<Button
+							size="small"
+							variant={customMode ? 'contained' : 'text'}
+							color="inherit"
+							onClick={() => setCustomMode((prev) => !prev)}
+							startIcon={<FuseSvgIcon size={15}>{customMode ? 'lucide:lock' : 'lucide:sliders-horizontal'}</FuseSvgIcon>}
+							sx={{ textTransform: 'none' }}
+						>
+							{customMode ? 'Done customizing' : 'Change / Add material'}
+						</Button>
+					)}
+					{customMode && (
+						<Button
+							size="small"
+							variant="outlined"
+							disabled={!warehouseId || materialOptions.length === 0}
+							onClick={() => setLines((prev) => [...prev, { ...EMPTY_ISSUE_LINE }])}
+							startIcon={<FuseSvgIcon size={15}>lucide:plus</FuseSvgIcon>}
+							sx={{ textTransform: 'none' }}
+						>
+							Add line
+						</Button>
+					)}
 				</Stack>
 			</Stack>
 
 			<Stack spacing={1.5}>
-				{lines.map((line, idx) => (
-					<Paper
-						key={idx}
-						variant="outlined"
-						sx={{ p: 1.5, borderRadius: 2 }}
-					>
-						<div className="grid grid-cols-1 gap-2 sm:grid-cols-12 items-center">
-							<Box className="sm:col-span-4">
-								<Autocomplete
-									size="small"
-									options={products}
-									loading={productsLoading}
-									noOptionsText="No products found"
-									getOptionLabel={(o) => `${o.product_code ?? ''} · ${o.name}`}
-									isOptionEqualToValue={(a, b) => a.id === b.id}
-									value={products.find((p) => p.id === line.product) ?? null}
-									onChange={(_, v) =>
-										updateLine(idx, {
-											product: v?.id ?? null,
-											uom: v?.base_uom ?? line.uom
-										})
-									}
-									renderInput={(p) => (
-										<TextField
-											{...p}
-											label="Material *"
-											placeholder="Pick raw material..."
-										/>
-									)}
-								/>
-							</Box>
-							<Box className="sm:col-span-2">
-								<Autocomplete
-									size="small"
-									options={uoms}
-									loading={uomsLoading}
-									noOptionsText="No units found"
-									getOptionLabel={(o) => o.code}
-									isOptionEqualToValue={(a, b) => a.id === b.id}
-									value={uoms.find((u) => u.id === line.uom) ?? null}
-									onChange={(_, v) => updateLine(idx, { uom: v?.id ?? null })}
-									renderInput={(p) => (
-										<TextField
-											{...p}
-											label="UOM *"
-										/>
-									)}
-								/>
-							</Box>
-							<Box className="sm:col-span-2">
-								<TextField
-									size="small"
-									label="Qty *"
-									type="number"
-									fullWidth
-									value={line.qty}
-									onChange={(e) => updateLine(idx, { qty: e.target.value })}
-									slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
-								/>
-							</Box>
-							<Box className="sm:col-span-1">
-								<TextField
-									size="small"
-									label="Rolls"
-									type="number"
-									fullWidth
-									value={line.rolls_issued}
-									onChange={(e) => updateLine(idx, { rolls_issued: e.target.value })}
-								/>
-							</Box>
-							<Box className="sm:col-span-1">
-								<TextField
-									size="small"
-									label="Pullers"
-									type="number"
-									fullWidth
-									value={line.pullers_issued}
-									onChange={(e) => updateLine(idx, { pullers_issued: e.target.value })}
-								/>
-							</Box>
-							<Box className="sm:col-span-1">
-								<TextField
-									size="small"
-									label="Ded ₹"
-									type="number"
-									fullWidth
-									value={line.deduction_rate}
-									onChange={(e) => updateLine(idx, { deduction_rate: e.target.value })}
-								/>
-							</Box>
-							<Box className="sm:col-span-1 text-right">
-								<IconButton
-									size="small"
-									color="error"
-									disabled={lines.length === 1}
-									onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+				{lines.map((line, idx) => {
+					const prodStock = line.product ? stockByProduct.get(line.product) : undefined;
+					const prodObj = line.product ? products.find((p) => p.id === line.product) : undefined;
+					const lineUomOptions = line.product ? (stockedUomsByProduct.get(line.product) ?? []) : [];
+					const exactStock =
+						line.product && line.uom ? stockByProductUom.get(`${line.product}:${line.uom}`) : undefined;
+					const availQty = exactStock ?? prodStock?.qty ?? 0;
+					const availUom =
+						(line.uom ? uoms.find((u) => u.id === line.uom)?.code : undefined) ?? prodStock?.uom_code ?? '';
+					const totalReqForKey =
+						line.product && line.uom ? (requestedByProductUom.get(`${line.product}:${line.uom}`) ?? 0) : 0;
+					const qtyExceeds = Boolean(
+						warehouseId && line.product && (Number(line.qty) > availQty || totalReqForKey > availQty)
+					);
+					const displayCode = prodObj?.product_code ?? prodStock?.product_code ?? '';
+					const displayName =
+						prodObj?.name ?? prodStock?.product_name ?? assignment.product_name ?? 'Material';
+					const showPicker = customMode || !line.product;
+
+					return (
+						<Paper
+							key={idx}
+							variant="outlined"
+							sx={{ p: 1.5, borderRadius: 2 }}
+						>
+							<div className="grid grid-cols-1 gap-2 sm:grid-cols-12 items-center">
+								{showPicker ? (
+									<>
+										<Box className="sm:col-span-4">
+											<Autocomplete
+												size="small"
+												disabled={!warehouseId}
+												options={materialOptions}
+												loading={productsLoading || (!!warehouseId && stockLoading)}
+												slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+												noOptionsText={
+													warehouseId
+														? `No in-stock materials in ${selectedWarehouseObj?.code ?? 'this warehouse'}`
+														: 'Select Source Warehouse first'
+												}
+												getOptionLabel={(o) => {
+													const st = warehouseId ? stockByProduct.get(o.id) : undefined;
+													return st
+														? `${o.product_code ?? ''} · ${o.name} (Avail: ${fmtQty(st.qty)} ${st.uom_code})`
+														: `${o.product_code ?? ''} · ${o.name}`;
+												}}
+												isOptionEqualToValue={(a, b) => a.id === b.id}
+												value={materialOptions.find((p) => p.id === line.product) ?? null}
+												onChange={(_, v) => {
+													const stocked = v ? stockByProduct.get(v.id) : undefined;
+													updateLine(idx, {
+														product: v?.id ?? null,
+														uom: stocked?.uom ?? null
+													});
+												}}
+												renderInput={(p) => (
+													<TextField
+														{...p}
+														label="Material (in stock) *"
+														placeholder={
+															warehouseId
+																? 'Pick available material...'
+																: 'Select Source Warehouse first...'
+														}
+													/>
+												)}
+											/>
+										</Box>
+										<Box className="sm:col-span-2">
+											<Autocomplete
+												size="small"
+												disabled={!line.product}
+												options={lineUomOptions}
+												loading={uomsLoading}
+												slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+												noOptionsText="Pick material first"
+												getOptionLabel={(o) => o.code}
+												isOptionEqualToValue={(a, b) => a.id === b.id}
+												value={lineUomOptions.find((u) => u.id === line.uom) ?? null}
+												onChange={(_, v) => updateLine(idx, { uom: v?.id ?? null })}
+												renderInput={(p) => (
+													<TextField
+														{...p}
+														label="UOM *"
+													/>
+												)}
+											/>
+										</Box>
+									</>
+								) : (
+									<Box className="sm:col-span-6">
+										<Stack
+											direction="row"
+											spacing={1}
+											alignItems="center"
+											flexWrap="wrap"
+										>
+											{displayCode && (
+												<Chip
+													size="small"
+													label={displayCode}
+													variant="outlined"
+													sx={{ fontWeight: 700, fontSize: 11 }}
+												/>
+											)}
+											<Typography sx={{ fontWeight: 600, fontSize: 13.5 }}>
+												{displayName}
+											</Typography>
+										</Stack>
+										{warehouseId && (
+											<Typography
+												variant="caption"
+												color={qtyExceeds ? 'warning.dark' : 'success.main'}
+												sx={{ fontWeight: 600, display: 'block', mt: 0.25 }}
+											>
+												{qtyExceeds
+													? `Max available in ${selectedWarehouseObj?.code ?? 'warehouse'} is ${fmtQty(availQty)} ${availUom}`
+													: `In stock (${selectedWarehouseObj?.code ?? 'warehouse'}): ${fmtQty(availQty)} ${availUom}`}
+											</Typography>
+										)}
+									</Box>
+								)}
+								<Box className="sm:col-span-2">
+									<TextField
+										size="small"
+										label={availUom ? `Qty (${availUom}) *` : 'Qty *'}
+										type="number"
+										fullWidth
+										disabled={!line.product}
+										error={qtyExceeds}
+										value={line.qty}
+										onChange={(e) => updateLine(idx, { qty: e.target.value })}
+										slotProps={{ htmlInput: { min: 0, max: availQty, step: '0.0001' } }}
+									/>
+								</Box>
+								<Box className="sm:col-span-1">
+									<TextField
+										size="small"
+										label="Rolls"
+										type="number"
+										fullWidth
+										value={line.rolls_issued}
+										onChange={(e) => updateLine(idx, { rolls_issued: e.target.value })}
+									/>
+								</Box>
+								<Box className="sm:col-span-1">
+									<TextField
+										size="small"
+										label="Pullers"
+										type="number"
+										fullWidth
+										value={line.pullers_issued}
+										onChange={(e) => updateLine(idx, { pullers_issued: e.target.value })}
+									/>
+								</Box>
+								<Box className="sm:col-span-1">
+									<TextField
+										size="small"
+										label="Ded ₹"
+										type="number"
+										fullWidth
+										value={line.deduction_rate}
+										onChange={(e) => updateLine(idx, { deduction_rate: e.target.value })}
+									/>
+								</Box>
+								<Box className="sm:col-span-1 text-right">
+									<IconButton
+										size="small"
+										color="error"
+										disabled={lines.length === 1}
+										onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+									>
+										<FuseSvgIcon size={16}>lucide:trash-2</FuseSvgIcon>
+									</IconButton>
+								</Box>
+							</div>
+							{warehouseId && line.product && (showPicker || qtyExceeds) && (
+								<Stack
+									direction="row"
+									spacing={1}
+									alignItems="center"
+									sx={{ mt: 0.75 }}
 								>
-									<FuseSvgIcon size={16}>lucide:trash-2</FuseSvgIcon>
-								</IconButton>
-							</Box>
-						</div>
-					</Paper>
-				))}
+									<Typography
+										variant="caption"
+										color={qtyExceeds ? 'warning.dark' : 'success.main'}
+										sx={{ fontWeight: 600 }}
+									>
+										{qtyExceeds
+											? `Max available in ${selectedWarehouseObj?.code ?? 'warehouse'} is ${fmtQty(availQty)} ${availUom} — reduce quantity to post.`
+											: `Available in ${selectedWarehouseObj?.code ?? 'warehouse'}: ${fmtQty(availQty)} ${availUom}`}
+									</Typography>
+									{qtyExceeds && availQty > 0 && (
+										<Button
+											size="small"
+											variant="text"
+											onClick={() => updateLine(idx, { qty: String(availQty) })}
+											sx={{ textTransform: 'none', minWidth: 0, py: 0, px: 0.75, fontSize: 11.5 }}
+										>
+											Use max ({fmtQty(availQty)})
+										</Button>
+									)}
+								</Stack>
+							)}
+						</Paper>
+					);
+				})}
 			</Stack>
 
 			<Divider />
@@ -1122,9 +1560,15 @@ export function ReceiveMaterialDialog({
 
 	const assignmentId = assignment?.id ?? null;
 
+	const pickDefaultReceiveWarehouse = (list: WhOpt[]) =>
+		list.find((w) => w.code?.toUpperCase() === 'WIP')?.id ??
+		list.find((w) => w.code?.toUpperCase() === 'FG')?.id ??
+		list[0]?.id ??
+		null;
+
 	useEffect(() => {
 		if (open && assignment) {
-			setWarehouseId(warehouses.length === 1 ? warehouses[0].id : null);
+			setWarehouseId(pickDefaultReceiveWarehouse(warehouses));
 			setProductId(assignment.product_id ?? null);
 			setUomId(assignment.order_uom_id ?? null);
 			setReceiptDate(todayStr());
@@ -1142,8 +1586,8 @@ export function ReceiveMaterialDialog({
 	}, [open, assignmentId]);
 
 	useEffect(() => {
-		if (open && assignmentId && warehouseId === null && warehouses.length === 1) {
-			setWarehouseId(warehouses[0].id);
+		if (open && assignmentId && warehouseId === null && warehouses.length > 0) {
+			setWarehouseId(pickDefaultReceiveWarehouse(warehouses));
 		}
 	}, [open, assignmentId, warehouseId, warehouses]);
 
@@ -1154,16 +1598,10 @@ export function ReceiveMaterialDialog({
 	const r = Number(rejectedQty || 0);
 	const totalOut = g + w + r;
 	const yieldPct = totalOut > 0 ? (g / totalOut) * 100 : 100;
+	const canSubmit = Boolean(warehouseId && productId && uomId && totalOut > 0);
 
 	const submit = async () => {
-		if (!warehouseId || !productId || !uomId) {
-			enqueueSnackbar('Select warehouse, output product, and UOM', { variant: 'warning' });
-			return;
-		}
-		if (totalOut <= 0) {
-			enqueueSnackbar('Enter a positive good, waste, or rejected quantity', { variant: 'warning' });
-			return;
-		}
+		if (!canSubmit || !warehouseId || !productId || !uomId) return;
 		try {
 			await create.mutateAsync({
 				assignment: assignment.id,
@@ -1191,6 +1629,7 @@ export function ReceiveMaterialDialog({
 			title={`Receive Finished / WIP Output — ${assignment.worker_name}`}
 			submitLabel="Post Receipt DC"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="sm"
@@ -1211,6 +1650,7 @@ export function ReceiveMaterialDialog({
 				<Autocomplete
 					options={warehouses}
 					loading={warehousesLoading}
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 					noOptionsText={
 						warehousesError ? 'Could not load warehouses' : 'No active warehouses found'
 					}
@@ -1396,6 +1836,7 @@ export function JobSheetDialog({
 			title={`Cutting / Production Job Sheet — ${stage.category_name}`}
 			submitLabel={sheet ? 'Recalculate Sheet' : 'Generate Sheet'}
 			saving={generate.isPending}
+			submitDisabled={!(Number(cutLength) > 0)}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="md"
@@ -1555,9 +1996,7 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 	const [selectedIds, setSelectedIds] = useState<number[]>([]);
 	const syncedWorkerRef = useRef<number | null>(null);
 
-	const { data: unbilledReceipts = [], isLoading } = useJobWorkReceipts(
-		workerId ? { worker: workerId, unbilled: true } : { unbilled: true }
-	);
+	const { data: unbilledReceipts = [], isLoading } = useJobWorkReceipts({ unbilled: true });
 
 	const workerReceipts = useMemo(
 		() => (workerId ? unbilledReceipts.filter((r) => r.worker_id === workerId && !r.is_billed) : []),
@@ -1622,7 +2061,23 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 		}
 	};
 
-	const activeWorkers = useMemo(() => workers.filter((w) => w.is_active), [workers]);
+	const unbilledCountByWorker = useMemo(() => {
+		const map = new Map<number, number>();
+		for (const r of unbilledReceipts) {
+			if (!r.is_billed && r.worker_id) {
+				map.set(r.worker_id, (map.get(r.worker_id) ?? 0) + 1);
+			}
+		}
+		return map;
+	}, [unbilledReceipts]);
+
+	const activeWorkers = useMemo(() => {
+		const active = workers.filter((w) => w.is_active);
+		const withUnbilled = active.filter((w) => (w.id ? (unbilledCountByWorker.get(w.id) ?? 0) > 0 : false));
+		return withUnbilled;
+	}, [workers, unbilledCountByWorker]);
+
+	const canSubmit = Boolean(workerId && selectedIds.length > 0);
 
 	return (
 		<FormDialog
@@ -1630,24 +2085,34 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 			title="Create Worker Bill (Bill Passing)"
 			submitLabel="Create Draft Bill"
 			saving={create.isPending}
+			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="md"
 		>
+			{!isLoading && activeWorkers.length === 0 && (
+				<Alert severity="info">
+					All received job work has already been billed. Post an Inward Receipt DC first to create a new
+					worker bill.
+				</Alert>
+			)}
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<Box className="sm:col-span-2">
 					<Autocomplete
 						options={activeWorkers}
-						loading={workersLoading}
-						noOptionsText="No active job workers found"
-						getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.gst_number ? ` · GST ${o.gst_number}` : ''}`}
+						loading={workersLoading || isLoading}
+						noOptionsText="No workers currently have unbilled receipts"
+						getOptionLabel={(o) => {
+							const cnt = o.id ? (unbilledCountByWorker.get(o.id) ?? 0) : 0;
+							return `${o.worker_code ?? ''} · ${o.name} (${cnt} unbilled)${o.gst_number ? ` · GST ${o.gst_number}` : ''}`;
+						}}
 						isOptionEqualToValue={(a, b) => a.id === b.id}
 						value={activeWorkers.find((w) => w.id === workerId) ?? null}
 						onChange={(_, v) => setWorkerId(v?.id ?? null)}
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label="Select Job Worker *"
+								label="Select Job Worker (with unbilled receipts) *"
 								placeholder="Pick a job worker to bill..."
 							/>
 						)}

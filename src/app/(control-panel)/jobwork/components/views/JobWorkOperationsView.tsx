@@ -345,8 +345,8 @@ export default function JobWorkOperationsView() {
 
 	return (
 		<PageShell
-			title="Job Work Operations & Bill Passing"
-			subtitle="Manage worker allocations, outward/inward DCs, cutting job sheets, shortage reconciliation, and worker settlements"
+			title="Job Work Operations"
+			subtitle="Worker assignments, Issue/Receipt DCs, cutting sheets, shortages & bills"
 			icon="lucide:activity"
 			actions={
 				<Stack
@@ -1607,6 +1607,7 @@ export default function JobWorkOperationsView() {
 			<IssueMaterialDialog
 				open={!!issueTarget}
 				assignment={issueTarget}
+				jobSheet={sheets.data?.find((s) => s.stage === issueTarget?.stage) ?? null}
 				onClose={() => setIssueTarget(null)}
 			/>
 			<ReceiveMaterialDialog

@@ -20,8 +20,10 @@ export const inventoryApi = {
 		const q = new URLSearchParams(params);
 		return api.get(`${BASE}/warehouses/?${q}`).json();
 	},
-	getWarehousesMinimal: (): Promise<Warehouse[]> =>
-		api.get(`${BASE}/warehouses/minimal/`).json(),
+	getWarehousesMinimal: async (): Promise<Warehouse[]> => {
+		const res = await api.get(`${BASE}/warehouses/minimal/`).json<Warehouse[] | { results?: Warehouse[] }>();
+		return Array.isArray(res) ? res : (res?.results ?? []);
+	},
 
 	getWarehouse: (id: number): Promise<Warehouse> =>
 		api.get(`${BASE}/warehouses/${id}/`).json(),
@@ -35,8 +37,10 @@ export const inventoryApi = {
 	deleteWarehouse: (id: number): Promise<void> =>
 		api.delete(`${BASE}/warehouses/${id}/`).json(),
 
-	getWarehouseStockSummary: (id: number): Promise<Stock[]> =>
-		api.get(`${BASE}/warehouses/${id}/stock-summary/`).json(),
+	getWarehouseStockSummary: async (id: number): Promise<Stock[]> => {
+		const res = await api.get(`${BASE}/warehouses/${id}/stock-summary/`).json<Stock[] | { results?: Stock[] }>();
+		return Array.isArray(res) ? res : (res?.results ?? []);
+	},
 
 	// --- Department ---
 	getDepartments: (params?: Record<string, string>): Promise<PaginatedResponse<Department>> => {
