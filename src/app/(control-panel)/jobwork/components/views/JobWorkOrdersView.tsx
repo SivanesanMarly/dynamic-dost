@@ -8,12 +8,14 @@ import { useNavigate } from 'react-router';
 import { GradientButton, KpiTile } from '@/components/admin/AdminUI';
 import PageShell from '../ui/PageShell';
 import MasterTable, { MasterColumn } from '../ui/MasterTable';
-import { OrderStatusChip } from '../ui/StatusChips';
+import { ForcedOrderChip, ManagerStatusChip, OrderStatusChip, WarehouseStatusChip } from '../ui/StatusChips';
 import { jobworkAccent } from '../ui/accent';
 import { fmtCurrency, fmtDate, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import { DateRangeFilterBar, DateRangeValue } from '../ui/DateRangeFilterBar';
 import { AllocateMembersDialog } from '../ui/AllocateMembersDialog';
+import { UpdateOrderStatusDialog } from '../ui/UpdateOrderStatusDialog';
+import { ForceOrderDialog } from '../forms/ForceOrderDialog';
 import { useJobWorkCompanyMembers, useJobWorkOrders } from '../../api/hooks/useJobWorkOrders';
 import { useJobWorkDashboard } from '../../api/hooks/useJobWorkOperations';
 import { useErrorMessage, useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
@@ -25,11 +27,14 @@ function JobWorkOrdersView() {
 	const perms = useJobWorkPerms();
 	const { data: statusInfo } = useJobWorkStatus();
 	const isAdmin = !!statusInfo?.is_admin;
+	const allocRoles = statusInfo?.allocation_roles;
 
 	const [dateRange, setDateRange] = useState<DateRangeValue>({ date_from: '', date_to: '' });
 	const [status, setStatus] = useState('');
 	const [memberFilter, setMemberFilter] = useState('');
 	const [allocateTarget, setAllocateTarget] = useState<JobWorkOrder | null>(null);
+	const [statusTarget, setStatusTarget] = useState<JobWorkOrder | null>(null);
+	const [forceOpen, setForceOpen] = useState(false);
 
 	const queryParams = useMemo(
 		() => ({
@@ -55,6 +60,9 @@ function JobWorkOrdersView() {
 				(o) => (o.status === 'pending' || o.status === 'in_progress') && isDateOverdue(o.due_date)
 			);
 		}
+		if (status === 'forced') {
+			return data.filter((o) => o.is_forced_order);
+		}
 		return data.filter((o) => o.status === status);
 	}, [data, status]);
 
@@ -63,19 +71,28 @@ function JobWorkOrdersView() {
 			header: 'Job order',
 			render: (r) => (
 				<Box>
-					<Typography
-						component={Link}
-						to={`/apps/jobwork/orders/${r.id}`}
-						sx={{ fontWeight: 700, fontSize: 13.5, '&:hover': { color: jobworkAccent.solid } }}
+					<Stack
+						direction="row"
+						spacing={0.75}
+						alignItems="center"
+						flexWrap="wrap"
+						useFlexGap
 					>
-						{r.order_number}
-					</Typography>
+						<Typography
+							component={Link}
+							to={`/apps/jobwork/orders/${r.id}`}
+							sx={{ fontWeight: 700, fontSize: 13.5, '&:hover': { color: jobworkAccent.solid } }}
+						>
+							{r.order_number}
+						</Typography>
+						{r.is_forced_order && <ForcedOrderChip />}
+					</Stack>
 					<Typography
 						variant="caption"
 						display="block"
 						color="text.secondary"
 					>
-						{r.sales_order_number}
+						{r.sales_order_number || 'Direct Force Order'}
 						{r.customer_po_ref ? ` · PO ${r.customer_po_ref}` : ''}
 					</Typography>
 				</Box>
@@ -128,9 +145,12 @@ function JobWorkOrdersView() {
 			)
 		},
 		{
-			header: 'Allocated To',
+			header: 'Allocated (WH / Mgr)',
 			render: (r) => {
-				const allocated = r.assigned_members_detail ?? [];
+				const whList = r.warehouse_members_detail ?? [];
+				const mgrList = r.manager_members_detail ?? [];
+				const legacyOnly =
+					whList.length === 0 && mgrList.length === 0 ? (r.assigned_members_detail ?? []) : [];
 				return (
 					<Stack
 						direction="row"
@@ -139,32 +159,43 @@ function JobWorkOrdersView() {
 						flexWrap="wrap"
 						useFlexGap
 					>
-						{allocated.length === 0 ? (
+						{whList.map((m) => (
+							<Chip
+								key={`wh-${m.id}`}
+								size="small"
+								color="warning"
+								variant="outlined"
+								label={`WH: ${m.name}`}
+							/>
+						))}
+						{mgrList.map((m) => (
+							<Chip
+								key={`mgr-${m.id}`}
+								size="small"
+								color="primary"
+								variant="outlined"
+								label={`Mgr: ${m.name}`}
+							/>
+						))}
+						{legacyOnly.map((m) => (
+							<Chip
+								key={`m-${m.id}`}
+								size="small"
+								color="primary"
+								variant="outlined"
+								label={m.name}
+							/>
+						))}
+						{whList.length === 0 && mgrList.length === 0 && legacyOnly.length === 0 && (
 							<Typography
 								variant="caption"
 								color="text.secondary"
 							>
 								Admins only
 							</Typography>
-						) : (
-							allocated.slice(0, 2).map((m) => (
-								<Chip
-									key={m.id}
-									size="small"
-									color="primary"
-									variant="outlined"
-									label={m.name}
-								/>
-							))
-						)}
-						{allocated.length > 2 && (
-							<Chip
-								size="small"
-								label={`+${allocated.length - 2}`}
-							/>
 						)}
 						{isAdmin && (
-							<Tooltip title="Allocate team members">
+							<Tooltip title="Allocate Warehouse & Managers">
 								<IconButton
 									size="small"
 									color="primary"
@@ -194,7 +225,38 @@ function JobWorkOrdersView() {
 				);
 			}
 		},
-		{ header: 'Status', render: (r) => <OrderStatusChip status={r.status} /> }
+		{
+			header: 'Workflow Status',
+			render: (r) => (
+				<Stack
+					spacing={0.5}
+					alignItems="flex-start"
+				>
+					<OrderStatusChip status={r.status} />
+					<Stack
+						direction="row"
+						spacing={0.5}
+						flexWrap="wrap"
+						useFlexGap
+					>
+						<WarehouseStatusChip status={r.warehouse_status} />
+						<ManagerStatusChip status={r.manager_status} />
+					</Stack>
+					{r.status !== 'cancelled' && (r.my_allocation_roles?.length > 0 || isAdmin) && (
+						<Button
+							size="small"
+							variant="outlined"
+							color="primary"
+							onClick={() => setStatusTarget(r)}
+							startIcon={<FuseSvgIcon size={13}>lucide:refresh-cw</FuseSvgIcon>}
+							sx={{ textTransform: 'none', py: 0.15, px: 1, fontSize: 11.5, mt: 0.25 }}
+						>
+							Update Status
+						</Button>
+					)}
+				</Stack>
+			)
+		}
 	];
 
 	return (
@@ -243,8 +305,21 @@ function JobWorkOrdersView() {
 			<SetupBanner />
 
 			{statusInfo && !isAdmin && (
-				<Alert severity="info">
-					Showing only Job Work orders allocated to you by Super Admin / Company Admin.
+				<Alert
+					severity="info"
+					icon={<FuseSvgIcon size={18}>lucide:user-check</FuseSvgIcon>}
+				>
+					<b>
+						{allocRoles?.is_warehouse_member && allocRoles?.is_manager_member
+							? 'Warehouse & Manager Workspace:'
+							: allocRoles?.is_warehouse_member
+								? 'Warehouse Login Workspace:'
+								: allocRoles?.is_manager_member
+									? 'Manager Login Workspace:'
+									: 'Allocated Job Work:'}
+					</b>{' '}
+					Showing <b>only the Job Work Orders assigned to you</b> by Admin. Click <b>Update Status</b> on any
+					row or open an order to post issues, receipts, and stage updates.
 				</Alert>
 			)}
 
@@ -361,6 +436,7 @@ function JobWorkOrdersView() {
 						>
 							<MenuItem value="">All</MenuItem>
 							<MenuItem value="overdue">Overdue Only</MenuItem>
+							<MenuItem value="forced">Forced Orders</MenuItem>
 							<MenuItem value="pending">Not started</MenuItem>
 							<MenuItem value="in_progress">In progress</MenuItem>
 							<MenuItem value="completed">Completed</MenuItem>
@@ -386,16 +462,29 @@ function JobWorkOrdersView() {
 								))}
 							</TextField>
 						)}
-						{perms.createOrder && (
+						{(perms.createOrder || isAdmin) && (
 							<>
 								<Box sx={{ flex: 1 }} />
-								<GradientButton
-									accent={jobworkAccent}
-									onClick={() => navigate('/apps/jobwork/orders/new')}
-									startIcon={<FuseSvgIcon size={16}>lucide:plus</FuseSvgIcon>}
-								>
-									New job work order
-								</GradientButton>
+								{isAdmin && (
+									<Button
+										variant="outlined"
+										color="warning"
+										onClick={() => setForceOpen(true)}
+										startIcon={<FuseSvgIcon size={16}>lucide:shield-alert</FuseSvgIcon>}
+										sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}
+									>
+										Force Place Order
+									</Button>
+								)}
+								{perms.createOrder && (
+									<GradientButton
+										accent={jobworkAccent}
+										onClick={() => navigate('/apps/jobwork/orders/new')}
+										startIcon={<FuseSvgIcon size={16}>lucide:plus</FuseSvgIcon>}
+									>
+										New job work order
+									</GradientButton>
+								)}
 							</>
 						)}
 					</>
@@ -406,6 +495,21 @@ function JobWorkOrdersView() {
 				open={!!allocateTarget}
 				order={allocateTarget}
 				onClose={() => setAllocateTarget(null)}
+			/>
+
+			<UpdateOrderStatusDialog
+				open={!!statusTarget}
+				order={statusTarget}
+				onClose={() => setStatusTarget(null)}
+			/>
+
+			<ForceOrderDialog
+				open={forceOpen}
+				onClose={() => setForceOpen(false)}
+				onCreated={(order) => {
+					setForceOpen(false);
+					navigate(`/apps/jobwork/orders/${order.id}`);
+				}}
 			/>
 		</PageShell>
 	);

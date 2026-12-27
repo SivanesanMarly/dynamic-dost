@@ -28,8 +28,11 @@ import { fmtDate, fmtQty } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import SetupBanner from '../ui/SetupBanner';
 import CreateOrderDialog from '../forms/CreateOrderDialog';
+import { ForceOrderDialog } from '../forms/ForceOrderDialog';
 import { useSalesOrderOptions, useStockCheck } from '../../api/hooks/useJobWorkOrders';
+import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import { SalesOrderOption, StockCheckLine } from '../../api/types';
+import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 
 type WarehouseOption = { id: number; name: string; code: string };
 
@@ -37,6 +40,8 @@ function JobWorkOrderCreateView() {
 	const navigate = useNavigate();
 	const [params] = useSearchParams();
 	const perms = useJobWorkPerms();
+	const { data: statusInfo } = useJobWorkStatus();
+	const isAdmin = !!statusInfo?.is_admin;
 
 	const { data: salesOrders = [], isLoading: loadingSO } = useSalesOrderOptions();
 	const { data: rawWarehouses = [], isLoading: loadingWh } = useWarehousesMinimal();
@@ -45,6 +50,7 @@ function JobWorkOrderCreateView() {
 	const [soId, setSoId] = useState<number | null>(params.get('salesOrder') ? Number(params.get('salesOrder')) : null);
 	const [selectedWh, setSelectedWh] = useState<WarehouseOption[]>([]);
 	const [line, setLine] = useState<StockCheckLine | null>(null);
+	const [forceOpen, setForceOpen] = useState(false);
 
 	// The warehouse filter is sent with the request; empty = all warehouses.
 	const {
@@ -66,15 +72,28 @@ function JobWorkOrderCreateView() {
 			subtitle="Step 1: Pick an approved Sales Order → Step 2: Check stock & click Create Job Work"
 			icon="lucide:clipboard-plus"
 			actions={
-				<Button
-					variant="outlined"
-					color="inherit"
-					component={Link}
-					to="/apps/jobwork/orders"
-					sx={{ textTransform: 'none' }}
-				>
-					Back to job work orders
-				</Button>
+				<Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+					{isAdmin && (
+						<Button
+							variant="contained"
+							color="warning"
+							onClick={() => setForceOpen(true)}
+							startIcon={<FuseSvgIcon size={15}>lucide:shield-alert</FuseSvgIcon>}
+							sx={{ textTransform: 'none', fontWeight: 700 }}
+						>
+							Product Not Available? Force Place Order
+						</Button>
+					)}
+					<Button
+						variant="outlined"
+						color="inherit"
+						component={Link}
+						to="/apps/jobwork/orders"
+						sx={{ textTransform: 'none' }}
+					>
+						Back to job work orders
+					</Button>
+				</Box>
 			}
 		>
 			<SetupBanner />
@@ -310,20 +329,23 @@ function JobWorkOrderCreateView() {
 													Stock is enough – you can deliver directly
 												</Typography>
 											)}
-											{perms.createOrder &&
-												check.can_create_job_work &&
+											{(perms.createOrder || isAdmin) &&
+												(check.can_create_job_work || isAdmin) &&
 												l.stock_status !== 'fully_planned' && (
 													<Button
 														size="small"
+														color={!check.can_create_job_work ? 'warning' : 'primary'}
 														variant={
 															l.stock_status === 'in_stock' ? 'outlined' : 'contained'
 														}
 														onClick={() => setLine(l)}
 														sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
 													>
-														{l.stock_status === 'in_stock'
-															? 'Job work anyway'
-															: 'Create job work'}
+														{!check.can_create_job_work
+															? 'Force create job work'
+															: l.stock_status === 'in_stock'
+																? 'Job work anyway'
+																: 'Create job work'}
 													</Button>
 												)}
 										</TableCell>
@@ -342,6 +364,15 @@ function JobWorkOrderCreateView() {
 				onClose={() => setLine(null)}
 				onCreated={(order) => {
 					setLine(null);
+					navigate(`/apps/jobwork/orders/${order.id}`);
+				}}
+			/>
+
+			<ForceOrderDialog
+				open={forceOpen}
+				onClose={() => setForceOpen(false)}
+				onCreated={(order) => {
+					setForceOpen(false);
 					navigate(`/apps/jobwork/orders/${order.id}`);
 				}}
 			/>

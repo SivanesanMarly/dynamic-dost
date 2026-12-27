@@ -7,6 +7,7 @@ import {
 	Checkbox,
 	Chip,
 	Divider,
+	FormControlLabel,
 	IconButton,
 	MenuItem,
 	Paper,
@@ -45,6 +46,7 @@ import {
 	useJobWorkReceipts,
 	usePayBill
 } from '../../api/hooks/useJobWorkOperations';
+import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import { getErrorMessage } from '../../api/services/jobworkApi';
 import { jobworkOperationsApi } from '../../api/services/jobworkOperationsApi';
 import type {
@@ -786,7 +788,11 @@ export function IssueMaterialDialog({
 		[rawWhStock]
 	);
 
+	const { data: statusInfo } = useJobWorkStatus();
+	const isAdmin = !!statusInfo?.is_admin;
 	const [customMode, setCustomMode] = useState(false);
+	const [forceIssue, setForceIssue] = useState(false);
+	const [forceReason, setForceReason] = useState('');
 
 	const stockByProduct = useMemo(() => {
 		const map = new Map<
@@ -847,16 +853,16 @@ export function IssueMaterialDialog({
 	}, [jobSheet, activeBom, assignment?.product_id]);
 
 	// Strictly show ONLY THIS row's materials that are currently in stock in the selected warehouse
+	// (when Admin enables Force Issue, allow this row's BOM/order products even when stock is 0)
 	const materialOptions = useMemo(() => {
 		if (!warehouseId) return [];
-		const inStock = products.filter((p) => stockByProduct.has(p.id));
-		if (rowSpecificProductIds.size === 0) return inStock;
-		const rowMatched = inStock.filter((p) => rowSpecificProductIds.has(p.id));
-		// If this row's BOM/WIP items exist in stock in this warehouse, restrict strictly to them;
-		// only if the product has no BOM at all AND isn't stocked here, fall back to warehouse stock.
+		const allowUnstocked = isAdmin && forceIssue;
+		const pool = allowUnstocked ? products : products.filter((p) => stockByProduct.has(p.id));
+		if (rowSpecificProductIds.size === 0) return pool;
+		const rowMatched = pool.filter((p) => rowSpecificProductIds.has(p.id));
 		const hasBomOrSheet = (jobSheet?.lines?.length ?? 0) > 0 || (activeBom?.bom_items?.length ?? 0) > 0;
-		return hasBomOrSheet ? rowMatched : rowMatched.length > 0 ? rowMatched : inStock;
-	}, [products, warehouseId, stockByProduct, rowSpecificProductIds, jobSheet, activeBom]);
+		return hasBomOrSheet ? rowMatched : rowMatched.length > 0 ? rowMatched : pool;
+	}, [products, warehouseId, stockByProduct, rowSpecificProductIds, jobSheet, activeBom, isAdmin, forceIssue]);
 
 	const assignmentId = assignment?.id ?? null;
 	const autoFilledKeyRef = useRef<string | null>(null);
@@ -874,6 +880,8 @@ export function IssueMaterialDialog({
 			setRemarks('');
 			setLines([]);
 			setCustomMode(false);
+			setForceIssue(false);
+			setForceReason('');
 			setFormError(null);
 			autoFilledKeyRef.current = null;
 			refetchWarehouses();
@@ -900,25 +908,43 @@ export function IssueMaterialDialog({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open, warehouseId]);
 
-	// Auto-populate ONLY this particular row's exact in-stock BOM / Job Sheet / WIP items when opened or warehouse changes
+	// Auto-populate ONLY this particular row's exact BOM / Job Sheet / WIP items when opened, warehouse changes, or Admin toggles Force Issue
 	useEffect(() => {
 		if (!open || !assignment || !warehouseId || stockLoading || bomLoading) return;
-		const fillKey = `${assignment.id}:${warehouseId}:${activeBom?.id ?? 0}:${jobSheet?.id ?? 0}`;
+		const allowUnstocked = isAdmin && forceIssue;
+		const fillKey = `${assignment.id}:${warehouseId}:${activeBom?.id ?? 0}:${jobSheet?.id ?? 0}:${allowUnstocked ? 'F' : 'N'}`;
 		if (autoFilledKeyRef.current === fillKey) return;
 
 		const assignedQty = Number(assignment.assigned_qty || 0);
 		const prefilled: IssueLineForm[] = [];
 
-		// 1. Prefer Cutting Job Sheet lines for this stage if stocked in selected warehouse
+		const fallbackUomFor = (productId: number): number | null => {
+			const prod = products.find((p) => p.id === productId);
+			return prod?.base_uom ?? assignment.order_uom_id ?? uoms[0]?.id ?? null;
+		};
+
+		// 1. Prefer Cutting Job Sheet lines for this stage
 		if (jobSheet && jobSheet.lines.length > 0) {
 			for (const l of jobSheet.lines) {
 				const stocked = stockByProduct.get(l.product);
-				if (!stocked) continue;
+				if (!stocked && !allowUnstocked) continue;
 				const req = Number(l.required_qty || 0);
-				const safeQty = req > 0 ? Math.min(req, stocked.qty) : stocked.qty;
+				const safeQty = stocked
+					? allowUnstocked
+						? req > 0
+							? req
+							: stocked.qty
+						: req > 0
+							? Math.min(req, stocked.qty)
+							: stocked.qty
+					: req > 0
+						? req
+						: 1;
+				const uomVal = stocked?.uom ?? fallbackUomFor(l.product);
+				if (!uomVal) continue;
 				prefilled.push({
 					product: l.product,
-					uom: stocked.uom,
+					uom: uomVal,
 					qty: String(Number(safeQty.toFixed(4))),
 					rolls_issued: '0',
 					pullers_issued: '0',
@@ -927,17 +953,19 @@ export function IssueMaterialDialog({
 			}
 		}
 
-		// 2. Otherwise pre-fill from THIS row's active BOM raw materials stocked in selected warehouse
+		// 2. Otherwise pre-fill from THIS row's active BOM raw materials
 		if (prefilled.length === 0 && activeBom && activeBom.bom_items.length > 0) {
 			for (const bi of activeBom.bom_items) {
 				const stocked = stockByProduct.get(bi.raw_material);
-				if (!stocked) continue;
+				if (!stocked && !allowUnstocked) continue;
 				const perUnit = Number(bi.weight_grams || 0);
 				const needed = perUnit > 0 && assignedQty > 0 ? perUnit * assignedQty : 1;
-				const safeQty = Math.min(needed, stocked.qty);
+				const safeQty = stocked && !allowUnstocked ? Math.min(needed, stocked.qty) : needed;
+				const uomVal = stocked?.uom ?? fallbackUomFor(bi.raw_material);
+				if (!uomVal) continue;
 				prefilled.push({
 					product: bi.raw_material,
-					uom: stocked.uom,
+					uom: uomVal,
 					qty: String(Number(safeQty.toFixed(4))),
 					rolls_issued: '0',
 					pullers_issued: '0',
@@ -946,26 +974,30 @@ export function IssueMaterialDialog({
 			}
 		}
 
-		// 3. Otherwise if THIS row's own product is stocked here (e.g. WIP warehouse for next stage), pre-fill it
+		// 3. Otherwise pre-fill THIS row's own product (stocked in WIP, or unstocked when Admin forces)
 		if (prefilled.length === 0 && assignment.product_id) {
 			const selfStock = stockByProduct.get(assignment.product_id);
-			if (selfStock) {
-				const safeQty = assignedQty > 0 ? Math.min(assignedQty, selfStock.qty) : selfStock.qty;
-				prefilled.push({
-					product: assignment.product_id,
-					uom: selfStock.uom,
-					qty: String(Number(safeQty.toFixed(4))),
-					rolls_issued: '0',
-					pullers_issued: '0',
-					deduction_rate: '0'
-				});
+			if (selfStock || allowUnstocked) {
+				const baseQty = assignedQty > 0 ? assignedQty : selfStock?.qty ?? 1;
+				const safeQty = selfStock && !allowUnstocked ? Math.min(baseQty, selfStock.qty) : baseQty;
+				const uomVal = selfStock?.uom ?? fallbackUomFor(assignment.product_id);
+				if (uomVal) {
+					prefilled.push({
+						product: assignment.product_id,
+						uom: uomVal,
+						qty: String(Number(safeQty.toFixed(4))),
+						rolls_issued: '0',
+						pullers_issued: '0',
+						deduction_rate: '0'
+					});
+				}
 			}
 		}
 
 		setLines(prefilled);
 		setCustomMode(false);
 		autoFilledKeyRef.current = fillKey;
-	}, [open, assignment, warehouseId, stockLoading, bomLoading, jobSheet, activeBom, stockByProduct]);
+	}, [open, assignment, warehouseId, stockLoading, bomLoading, jobSheet, activeBom, stockByProduct, isAdmin, forceIssue, products, uoms]);
 
 	if (!assignment) return null;
 
@@ -1027,7 +1059,13 @@ export function IssueMaterialDialog({
 		const totalReq = requestedByProductUom.get(`${l.product}:${l.uom}`) ?? 0;
 		return totalReq > avail;
 	});
-	const canSubmit = Boolean(warehouseId && !stockLoading && validLines.length > 0 && !hasInsufficientLine);
+	const adminForceActive = isAdmin && forceIssue;
+	const canSubmit = Boolean(
+		warehouseId &&
+			!stockLoading &&
+			validLines.length > 0 &&
+			(!hasInsufficientLine || (adminForceActive && forceReason.trim().length > 0))
+	);
 
 	const submit = async () => {
 		setFormError(null);
@@ -1044,6 +1082,7 @@ export function IssueMaterialDialog({
 				driver_name: driverName,
 				delivery_challan: deliveryChallanId,
 				remarks,
+				...(adminForceActive ? { force_issue: true, force_reason: forceReason.trim() } : {}),
 				lines: validLines.map((l) => ({
 					product: l.product!,
 					uom: l.uom!,
@@ -1053,7 +1092,12 @@ export function IssueMaterialDialog({
 					deduction_rate: l.deduction_rate || '0'
 				}))
 			});
-			enqueueSnackbar('Outward Material Issue DC posted & stock deducted', { variant: 'success' });
+			enqueueSnackbar(
+				adminForceActive
+					? 'Forced Material Issue DC posted (shortage logged for procurement)'
+					: 'Outward Material Issue DC posted & stock deducted',
+				{ variant: 'success' }
+			);
 			onClose();
 		} catch (e) {
 			const msg = await getErrorMessage(e);
@@ -1069,7 +1113,7 @@ export function IssueMaterialDialog({
 		<FormDialog
 			open={open}
 			title={`Issue Material (Outward DC) — ${assignment.worker_name}`}
-			submitLabel="Post Issue DC"
+			submitLabel={adminForceActive ? 'Force Post Issue DC' : 'Post Issue DC'}
 			saving={create.isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
@@ -1082,7 +1126,7 @@ export function IssueMaterialDialog({
 				<b>
 					{fmtQty(assignment.assigned_qty)} {assignment.uom_code}
 				</b>
-				. Pre-loaded with only this item’s available materials from the selected warehouse.
+				. Pre-loaded with only this item’s default materials from the selected warehouse.
 			</Alert>
 
 			{formError && (
@@ -1139,6 +1183,49 @@ export function IssueMaterialDialog({
 				/>
 			</div>
 
+			{isAdmin && (
+				<Box
+					sx={{
+						p: 1.5,
+						borderRadius: 2,
+						border: '1px solid',
+						borderColor: forceIssue ? 'warning.main' : 'divider',
+						bgcolor: forceIssue ? 'rgba(245, 158, 11, 0.06)' : 'transparent'
+					}}
+				>
+					<FormControlLabel
+						control={
+							<Checkbox
+								size="small"
+								color="warning"
+								checked={forceIssue}
+								onChange={(e) => setForceIssue(e.target.checked)}
+							/>
+						}
+						label={
+							<Typography
+								variant="body2"
+								sx={{ fontWeight: 700 }}
+							>
+								Admin Force Issue (allow issuing even when product / stock is not available)
+							</Typography>
+						}
+					/>
+					{forceIssue && (
+						<TextField
+							size="small"
+							fullWidth
+							required
+							sx={{ mt: 1 }}
+							label="Force Issue Reason *"
+							placeholder="e.g. Stock arriving today afternoon — authorize worker dispatch immediately"
+							value={forceReason}
+							onChange={(e) => setForceReason(e.target.value)}
+						/>
+					)}
+				</Box>
+			)}
+
 			{warehouseId && (stockLoading || bomLoading) && (
 				<Alert severity="info">
 					Loading default materials for <b>{assignment.product_name}</b> from{' '}
@@ -1150,7 +1237,16 @@ export function IssueMaterialDialog({
 				<Alert
 					severity="warning"
 					action={
-						materialOptions.length > 0 && !customMode ? (
+						isAdmin && !forceIssue ? (
+							<Button
+								size="small"
+								color="inherit"
+								onClick={() => setForceIssue(true)}
+								sx={{ textTransform: 'none', whiteSpace: 'nowrap', fontWeight: 700 }}
+							>
+								Enable Force Issue
+							</Button>
+						) : materialOptions.length > 0 && !customMode ? (
 							<Button
 								size="small"
 								color="inherit"
@@ -1167,7 +1263,8 @@ export function IssueMaterialDialog({
 				>
 					None of the default materials for <b>{assignment.product_name}</b> are currently in stock in{' '}
 					<b>{selectedWarehouseObj?.name ?? 'this warehouse'}</b>. Switch Source Warehouse (e.g. MAIN for raw
-					materials or WIP for semi-finished stock).
+					materials or WIP for semi-finished stock)
+					{isAdmin ? ', or enable Admin Force Issue above.' : '.'}
 				</Alert>
 			)}
 
@@ -1250,7 +1347,8 @@ export function IssueMaterialDialog({
 				{lines.map((line, idx) => {
 					const prodStock = line.product ? stockByProduct.get(line.product) : undefined;
 					const prodObj = line.product ? products.find((p) => p.id === line.product) : undefined;
-					const lineUomOptions = line.product ? (stockedUomsByProduct.get(line.product) ?? []) : [];
+					const stockedUoms = line.product ? (stockedUomsByProduct.get(line.product) ?? []) : [];
+					const lineUomOptions = adminForceActive && stockedUoms.length === 0 ? uoms : stockedUoms;
 					const exactStock =
 						line.product && line.uom ? stockByProductUom.get(`${line.product}:${line.uom}`) : undefined;
 					const availQty = exactStock ?? prodStock?.qty ?? 0;
@@ -1261,6 +1359,7 @@ export function IssueMaterialDialog({
 					const qtyExceeds = Boolean(
 						warehouseId && line.product && (Number(line.qty) > availQty || totalReqForKey > availQty)
 					);
+					const shortageForLine = Math.max(0, Number(line.qty || 0) - availQty);
 					const displayCode = prodObj?.product_code ?? prodStock?.product_code ?? '';
 					const displayName =
 						prodObj?.name ?? prodStock?.product_name ?? assignment.product_name ?? 'Material';
@@ -1291,7 +1390,7 @@ export function IssueMaterialDialog({
 													const st = warehouseId ? stockByProduct.get(o.id) : undefined;
 													return st
 														? `${o.product_code ?? ''} · ${o.name} (Avail: ${fmtQty(st.qty)} ${st.uom_code})`
-														: `${o.product_code ?? ''} · ${o.name}`;
+														: `${o.product_code ?? ''} · ${o.name} (Out of stock)`;
 												}}
 												isOptionEqualToValue={(a, b) => a.id === b.id}
 												value={materialOptions.find((p) => p.id === line.product) ?? null}
@@ -1299,16 +1398,16 @@ export function IssueMaterialDialog({
 													const stocked = v ? stockByProduct.get(v.id) : undefined;
 													updateLine(idx, {
 														product: v?.id ?? null,
-														uom: stocked?.uom ?? null
+														uom: stocked?.uom ?? (adminForceActive ? (v?.base_uom ?? uoms[0]?.id ?? null) : null)
 													});
 												}}
 												renderInput={(p) => (
 													<TextField
 														{...p}
-														label="Material (in stock) *"
+														label={adminForceActive ? 'Material *' : 'Material (in stock) *'}
 														placeholder={
 															warehouseId
-																? 'Pick available material...'
+																? 'Pick material...'
 																: 'Select Source Warehouse first...'
 														}
 													/>
@@ -1363,7 +1462,9 @@ export function IssueMaterialDialog({
 												sx={{ fontWeight: 600, display: 'block', mt: 0.25 }}
 											>
 												{qtyExceeds
-													? `Max available in ${selectedWarehouseObj?.code ?? 'warehouse'} is ${fmtQty(availQty)} ${availUom}`
+													? adminForceActive
+														? `Force Issue: ${fmtQty(availQty)} ${availUom} in ${selectedWarehouseObj?.code ?? 'WH'} · Shortage of ${fmtQty(shortageForLine)} ${availUom} will be logged`
+														: `Max available in ${selectedWarehouseObj?.code ?? 'warehouse'} is ${fmtQty(availQty)} ${availUom}`
 													: `In stock (${selectedWarehouseObj?.code ?? 'warehouse'}): ${fmtQty(availQty)} ${availUom}`}
 											</Typography>
 										)}
@@ -1376,10 +1477,14 @@ export function IssueMaterialDialog({
 										type="number"
 										fullWidth
 										disabled={!line.product}
-										error={qtyExceeds}
+										error={qtyExceeds && !adminForceActive}
 										value={line.qty}
 										onChange={(e) => updateLine(idx, { qty: e.target.value })}
-										slotProps={{ htmlInput: { min: 0, max: availQty, step: '0.0001' } }}
+										slotProps={{
+											htmlInput: adminForceActive
+												? { min: 0, step: '0.0001' }
+												: { min: 0, max: availQty, step: '0.0001' }
+										}}
 									/>
 								</Box>
 								<Box className="sm:col-span-1">

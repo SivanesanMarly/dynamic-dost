@@ -97,9 +97,12 @@ export interface JobWorkCompanyMember extends JobWorkMemberRef {
 /* ───────────────────────── Phase 2 ───────────────────────── */
 export type StageStatus = 'locked' | 'ready' | 'in_progress' | 'completed' | 'skipped';
 export type OrderStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
+export type WarehouseStatus = 'pending' | 'material_ready' | 'dispatched' | 'partial_received' | 'received';
+export type ManagerStatus = 'not_started' | 'assigned' | 'in_progress' | 'qc_pending' | 'completed' | 'on_hold';
 export type DeliveryMode = 'partial' | 'full';
 export type SkipReasonType = 'not_required' | 'already_finished' | 'other';
 export type StockStatus = 'fully_planned' | 'in_stock' | 'partial' | 'needs_job_work';
+export type AllocationRole = 'admin' | 'warehouse' | 'manager' | 'member';
 
 export interface JobWorkStage {
 	id: number;
@@ -157,12 +160,12 @@ export interface JobWorkOrder {
 	id: number;
 	order_number: string;
 	order_date: string;
-	sales_order: number;
-	sales_order_number: string;
-	sales_order_status: string;
+	sales_order: number | null;
+	sales_order_number: string | null;
+	sales_order_status: string | null;
 	customer_name: string;
 	customer_po_ref: string;
-	sales_order_item: number;
+	sales_order_item: number | null;
 	product: number;
 	product_name: string;
 	product_code: string;
@@ -177,6 +180,25 @@ export interface JobWorkOrder {
 	due_date: string | null;
 	assigned_members: number[];
 	assigned_members_detail: JobWorkMemberRef[];
+	warehouse_members: number[];
+	warehouse_members_detail: JobWorkMemberRef[];
+	manager_members: number[];
+	manager_members_detail: JobWorkMemberRef[];
+	warehouse_status: WarehouseStatus;
+	warehouse_status_display: string;
+	warehouse_status_note: string;
+	warehouse_updated_by_name: string | null;
+	warehouse_updated_at: string | null;
+	manager_status: ManagerStatus;
+	manager_status_display: string;
+	manager_status_note: string;
+	manager_updated_by_name: string | null;
+	manager_updated_at: string | null;
+	is_forced_order: boolean;
+	force_reason: string;
+	forced_by_name: string | null;
+	forced_at: string | null;
+	my_allocation_roles: AllocationRole[];
 	status: OrderStatus;
 	status_display: string;
 	remarks: string;
@@ -253,13 +275,19 @@ export interface StageInput {
 }
 
 export interface CreateJobWorkOrderInput {
-	sales_order_item: number;
+	sales_order_item?: number | null;
+	product?: number | null;
+	uom?: number | null;
 	qty_from_stock: Decimal;
 	qty_for_job_work: Decimal;
 	delivery_mode: DeliveryMode;
 	order_date?: string | null;
 	due_date?: string | null;
 	assigned_members?: number[];
+	warehouse_members?: number[];
+	manager_members?: number[];
+	force_order?: boolean;
+	force_reason?: string;
 	remarks?: string;
 	stages: StageInput[];
 }
@@ -292,6 +320,12 @@ export interface JobWorkStatus {
 	missing_permissions: string[];
 	categories_count: number;
 	access: Record<string, boolean>;
+	allocation_roles?: {
+		is_warehouse_member: boolean;
+		is_manager_member: boolean;
+		is_allocated: boolean;
+		allocated_order_count: number;
+	};
 }
 
 export interface JobWorkSetupResult {
@@ -351,6 +385,7 @@ export interface JobWorkIssueLine {
 	uom: number;
 	uom_code: string;
 	qty: Decimal;
+	shortage_qty?: Decimal;
 	rolls_issued: Decimal;
 	pullers_issued: Decimal;
 	deduction_rate: Decimal;
@@ -362,7 +397,7 @@ export interface JobWorkIssue {
 	assignment: number;
 	order_id: number;
 	order_number: string;
-	sales_order_number: string;
+	sales_order_number: string | null;
 	product_name: string;
 	stage_id: number;
 	stage_name: string;
@@ -388,6 +423,9 @@ export interface JobWorkIssue {
 	driver_name: string;
 	delivery_challan: number | null;
 	delivery_challan_number: string | null;
+	is_forced?: boolean;
+	force_reason?: string;
+	forced_by_name?: string | null;
 	remarks: string;
 	posted_by_name: string | null;
 	posted_at: string | null;

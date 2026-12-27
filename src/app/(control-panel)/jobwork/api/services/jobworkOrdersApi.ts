@@ -39,9 +39,17 @@ export const jobworkOrdersApi = {
 	/** Super admin / company admin: list active company users eligible for job work allocation. */
 	companyMembers: (): Promise<JobWorkCompanyMember[]> => api.get('jobwork/members/').json(),
 
-	/** Super admin / company admin: allocate a Job Work Order to specific team members. */
-	allocateMembers: (id: number, member_ids: number[]): Promise<JobWorkOrder> =>
-		api.post(`${ORDERS}${id}/allocate-members/`, { json: { member_ids } }).json(),
+	/** Super admin / company admin: allocate a Job Work Order to Warehouse & Manager team members. */
+	allocateMembers: (
+		id: number,
+		payload: { member_ids?: number[]; warehouse_member_ids?: number[]; manager_member_ids?: number[] }
+	): Promise<JobWorkOrder> => api.post(`${ORDERS}${id}/allocate-members/`, { json: payload }).json(),
+
+	/** Allocated Warehouse / Manager / Admin: update Warehouse Status or Manager Status directly. */
+	updateStatus: (
+		id: number,
+		payload: { scope?: 'warehouse' | 'manager'; status: string; note?: string }
+	): Promise<JobWorkOrder> => api.post(`${ORDERS}${id}/update-status/`, { json: payload }).json(),
 
 	/** Request -> response: send the sales order (and optionally warehouses), get stock of every line. */
 	stockCheck: (salesOrderId: number, warehouseIds: number[] = []): Promise<StockCheckResult> => {

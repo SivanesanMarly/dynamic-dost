@@ -30,7 +30,8 @@ import StageCard from '../ui/StageCard';
 import FormDialog from '../ui/FormDialog';
 import ReservationsPanel from '../ui/ReservationsPanel';
 import { AllocateMembersDialog } from '../ui/AllocateMembersDialog';
-import { OrderStatusChip } from '../ui/StatusChips';
+import { UpdateOrderStatusDialog } from '../ui/UpdateOrderStatusDialog';
+import { ForcedOrderChip, ManagerStatusChip, OrderStatusChip, WarehouseStatusChip } from '../ui/StatusChips';
 import { fmtDate, fmtDateTime, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import EditOrderDialog from '../forms/EditOrderDialog';
@@ -72,6 +73,7 @@ function JobWorkOrderDetailView() {
 	const [cancelAssignTarget, setCancelAssignTarget] = useState<JobWorkAssignment | null>(null);
 	const [editOrder, setEditOrder] = useState(false);
 	const [allocateOpen, setAllocateOpen] = useState(false);
+	const [statusModalScope, setStatusModalScope] = useState<'warehouse' | 'manager' | null>(null);
 	const [cancelOpen, setCancelOpen] = useState(false);
 	const [cancelReason, setCancelReason] = useState('');
 
@@ -198,6 +200,17 @@ function JobWorkOrderDetailView() {
 				</Stack>
 			}
 		>
+			{order.is_forced_order && (
+				<Alert
+					severity="warning"
+					icon={<FuseSvgIcon size={18}>lucide:shield-alert</FuseSvgIcon>}
+				>
+					<b>Admin Forced Order</b>
+					{order.forced_by_name ? ` by ${order.forced_by_name}` : ''}
+					{order.forced_at ? ` on ${fmtDateTime(order.forced_at)}` : ''}
+					{order.force_reason ? ` — Reason: ${order.force_reason}` : ''}
+				</Alert>
+			)}
 			{order.status === 'cancelled' && (
 				<Alert severity="error">
 					Cancelled by {order.cancelled_by_name ?? '—'} on {fmtDateTime(order.cancelled_at)}
@@ -216,6 +229,211 @@ function JobWorkOrderDetailView() {
 				</Alert>
 			)}
 
+			{/* Warehouse & Manager Individual Login Status Handoff Panel */}
+			{(() => {
+				const myRoles = order.my_allocation_roles ?? [];
+				const canUpdateWh =
+					!closed &&
+					(isAdmin || myRoles.includes('warehouse') || (myRoles.includes('member') && !myRoles.includes('manager')));
+				const canUpdateMgr =
+					!closed &&
+					(isAdmin || myRoles.includes('manager') || (myRoles.includes('member') && !myRoles.includes('warehouse')));
+				const whUsers = order.warehouse_members_detail ?? [];
+				const mgrUsers = order.manager_members_detail ?? [];
+
+				return (
+					<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+						<Paper
+							variant="outlined"
+							sx={{ p: 2, borderRadius: 3 }}
+						>
+							<Stack
+								direction="row"
+								justifyContent="space-between"
+								alignItems="center"
+								spacing={1}
+								flexWrap="wrap"
+								useFlexGap
+							>
+								<Stack
+									direction="row"
+									spacing={1}
+									alignItems="center"
+								>
+									<FuseSvgIcon
+										size={18}
+										color="warning"
+									>
+										lucide:warehouse
+									</FuseSvgIcon>
+									<Typography sx={{ fontWeight: 700, fontSize: 14 }}>Warehouse Status</Typography>
+									<WarehouseStatusChip status={order.warehouse_status} />
+								</Stack>
+								{canUpdateWh && (
+									<Button
+										size="small"
+										variant="contained"
+										color="warning"
+										onClick={() => setStatusModalScope('warehouse')}
+										startIcon={<FuseSvgIcon size={14}>lucide:refresh-cw</FuseSvgIcon>}
+										sx={{ textTransform: 'none', fontWeight: 600 }}
+									>
+										Update Warehouse Status
+									</Button>
+								)}
+							</Stack>
+							<Stack
+								direction="row"
+								spacing={0.5}
+								alignItems="center"
+								flexWrap="wrap"
+								useFlexGap
+								sx={{ mt: 1 }}
+							>
+								<Typography
+									variant="caption"
+									color="text.secondary"
+									sx={{ fontWeight: 700 }}
+								>
+									Assigned Warehouse:
+								</Typography>
+								{whUsers.length === 0 ? (
+									<Typography
+										variant="caption"
+										color="text.secondary"
+									>
+										Not allocated (Admin)
+									</Typography>
+								) : (
+									whUsers.map((u) => (
+										<Chip
+											key={u.id}
+											size="small"
+											color="warning"
+											variant="outlined"
+											label={u.name}
+										/>
+									))
+								)}
+							</Stack>
+							{order.warehouse_status_note && (
+								<Typography
+									variant="body2"
+									sx={{ mt: 1, fontSize: 13 }}
+								>
+									{order.warehouse_status_note}
+								</Typography>
+							)}
+							{order.warehouse_updated_at && (
+								<Typography
+									variant="caption"
+									color="text.secondary"
+									display="block"
+									sx={{ mt: 0.5 }}
+								>
+									Last updated by {order.warehouse_updated_by_name ?? '—'} on{' '}
+									{fmtDateTime(order.warehouse_updated_at)}
+								</Typography>
+							)}
+						</Paper>
+
+						<Paper
+							variant="outlined"
+							sx={{ p: 2, borderRadius: 3 }}
+						>
+							<Stack
+								direction="row"
+								justifyContent="space-between"
+								alignItems="center"
+								spacing={1}
+								flexWrap="wrap"
+								useFlexGap
+							>
+								<Stack
+									direction="row"
+									spacing={1}
+									alignItems="center"
+								>
+									<FuseSvgIcon
+										size={18}
+										color="primary"
+									>
+										lucide:clipboard-check
+									</FuseSvgIcon>
+									<Typography sx={{ fontWeight: 700, fontSize: 14 }}>Manager Status</Typography>
+									<ManagerStatusChip status={order.manager_status} />
+								</Stack>
+								{canUpdateMgr && (
+									<Button
+										size="small"
+										variant="contained"
+										color="primary"
+										onClick={() => setStatusModalScope('manager')}
+										startIcon={<FuseSvgIcon size={14}>lucide:refresh-cw</FuseSvgIcon>}
+										sx={{ textTransform: 'none', fontWeight: 600 }}
+									>
+										Update Manager Status
+									</Button>
+								)}
+							</Stack>
+							<Stack
+								direction="row"
+								spacing={0.5}
+								alignItems="center"
+								flexWrap="wrap"
+								useFlexGap
+								sx={{ mt: 1 }}
+							>
+								<Typography
+									variant="caption"
+									color="text.secondary"
+									sx={{ fontWeight: 700 }}
+								>
+									Assigned Managers:
+								</Typography>
+								{mgrUsers.length === 0 ? (
+									<Typography
+										variant="caption"
+										color="text.secondary"
+									>
+										Not allocated (Admin)
+									</Typography>
+								) : (
+									mgrUsers.map((u) => (
+										<Chip
+											key={u.id}
+											size="small"
+											color="primary"
+											variant="outlined"
+											label={u.name}
+										/>
+									))
+								)}
+							</Stack>
+							{order.manager_status_note && (
+								<Typography
+									variant="body2"
+									sx={{ mt: 1, fontSize: 13 }}
+								>
+									{order.manager_status_note}
+								</Typography>
+							)}
+							{order.manager_updated_at && (
+								<Typography
+									variant="caption"
+									color="text.secondary"
+									display="block"
+									sx={{ mt: 0.5 }}
+								>
+									Last updated by {order.manager_updated_by_name ?? '—'} on{' '}
+									{fmtDateTime(order.manager_updated_at)}
+								</Typography>
+							)}
+						</Paper>
+					</div>
+				);
+			})()}
+
 			{/* Visual Horizontal Stage Pipeline */}
 			<Paper
 				variant="outlined"
@@ -223,6 +441,7 @@ function JobWorkOrderDetailView() {
 			>
 				<Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
 					<OrderStatusChip status={order.status} />
+					{order.is_forced_order && <ForcedOrderChip />}
 					<Chip
 						size="small"
 						variant="outlined"
@@ -314,7 +533,7 @@ function JobWorkOrderDetailView() {
 					/>
 					<Info
 						label="Sales order"
-						value={order.sales_order_number}
+						value={order.sales_order_number || 'Direct Force Order'}
 					/>
 					<Info
 						label="Customer PO"
@@ -785,6 +1004,12 @@ function JobWorkOrderDetailView() {
 				open={allocateOpen}
 				order={order}
 				onClose={() => setAllocateOpen(false)}
+			/>
+			<UpdateOrderStatusDialog
+				open={!!statusModalScope}
+				order={order}
+				initialScope={statusModalScope ?? undefined}
+				onClose={() => setStatusModalScope(null)}
 			/>
 
 			<FormDialog
