@@ -4,6 +4,8 @@ import {
 	JobWorkCompanyMember,
 	JobWorkOrder,
 	JobWorkReservation,
+	MigrateJobWorkModeInput,
+	MigrateJobWorkModeResult,
 	SalesOrderOption,
 	SkipReasonType,
 	StockCheckResult
@@ -52,6 +54,10 @@ export const jobworkOrdersApi = {
 		id: number,
 		payload: { scope?: 'warehouse' | 'manager'; status: string; note?: string }
 	): Promise<JobWorkOrder> => api.post(`${ORDERS}${id}/update-status/`, { json: payload }).json(),
+
+	/** Mid-way migration between Internal Job Work and External Job Work (full switch or partial/half split). */
+	migrateMode: (id: number, payload: MigrateJobWorkModeInput): Promise<MigrateJobWorkModeResult> =>
+		api.post(`${ORDERS}${id}/migrate-mode/`, { json: payload }).json(),
 
 	/** Request -> response: send the sales order (and optionally warehouses), get stock of every line. */
 	stockCheck: (salesOrderId: number, warehouseIds: number[] = []): Promise<StockCheckResult> => {

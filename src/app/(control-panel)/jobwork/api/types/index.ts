@@ -157,6 +157,31 @@ export interface JobWorkDeliveryChallanRef {
 	worker_name: string | null;
 }
 
+export interface JobWorkMigratedOrderRef {
+	id: number;
+	order_number: string;
+	job_work_mode: JobWorkMode;
+	job_work_mode_display: string;
+	qty_for_job_work: Decimal;
+	uom_code: string;
+	status: OrderStatus;
+	status_display: string;
+}
+
+export interface MigrateJobWorkModeInput {
+	target_mode: JobWorkMode;
+	migration_type: 'switch' | 'split';
+	migrate_qty?: string | number | null;
+	department?: number | null;
+	reason?: string;
+}
+
+export interface MigrateJobWorkModeResult {
+	order: JobWorkOrder;
+	migrated_order: JobWorkOrder | null;
+	migration_type: 'switch' | 'split';
+}
+
 export interface JobWorkOrder {
 	id: number;
 	order_number: string;
@@ -203,6 +228,14 @@ export interface JobWorkOrder {
 	force_reason: string;
 	forced_by_name: string | null;
 	forced_at: string | null;
+	migrated_from_order: number | null;
+	migrated_from_order_number: string | null;
+	migrated_from_mode: JobWorkMode | '';
+	migrated_from_mode_display: string | null;
+	migrated_at: string | null;
+	migrated_by_name: string | null;
+	migration_reason: string;
+	migrated_orders: JobWorkMigratedOrderRef[];
 	my_allocation_roles: AllocationRole[];
 	status: OrderStatus;
 	status_display: string;

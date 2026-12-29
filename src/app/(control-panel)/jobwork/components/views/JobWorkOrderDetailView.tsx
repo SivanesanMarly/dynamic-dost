@@ -22,7 +22,7 @@ import {
 	Typography
 } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import Link from '@fuse/core/Link';
 import { enqueueSnackbar } from 'notistack';
 import PageShell from '../ui/PageShell';
@@ -41,6 +41,7 @@ import {
 import { fmtDate, fmtDateTime, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import EditOrderDialog from '../forms/EditOrderDialog';
+import MigrateOrderModeDialog from '../forms/MigrateOrderModeDialog';
 import { ConfirmStageDialog, EditStageDialog, ReopenStageDialog, SkipStageDialog } from '../forms/StageDialogs';
 import {
 	AssignWorkerDialog,
@@ -58,6 +59,7 @@ import { JobWorkAssignment, JobWorkJobSheet, JobWorkStage } from '../../api/type
 type StageDialogMode = 'confirm' | 'skip' | 'edit' | 'reopen' | 'assign' | 'sheet' | null;
 
 function JobWorkOrderDetailView() {
+	const navigate = useNavigate();
 	const { orderId } = useParams();
 	const id = Number(orderId);
 	const perms = useJobWorkPerms();
@@ -78,6 +80,7 @@ function JobWorkOrderDetailView() {
 	const [receiveTarget, setReceiveTarget] = useState<JobWorkAssignment | null>(null);
 	const [cancelAssignTarget, setCancelAssignTarget] = useState<JobWorkAssignment | null>(null);
 	const [editOrder, setEditOrder] = useState(false);
+	const [migrateOpen, setMigrateOpen] = useState(false);
 	const [allocateOpen, setAllocateOpen] = useState(false);
 	const [statusModalScope, setStatusModalScope] = useState<'warehouse' | 'manager' | null>(null);
 	const [cancelOpen, setCancelOpen] = useState(false);
@@ -158,7 +161,7 @@ function JobWorkOrderDetailView() {
 						variant="outlined"
 						color="inherit"
 						component={Link}
-						to="/apps/jobwork/orders"
+						to={`/apps/jobwork/orders?mode=${order.job_work_mode}`}
 						sx={{ textTransform: 'none' }}
 					>
 						Back
@@ -173,6 +176,17 @@ function JobWorkOrderDetailView() {
 					>
 						Operations & Bills
 					</Button>
+					{(perms.editOrder || isAdmin) && !closed && (
+						<Button
+							variant="contained"
+							color={order.job_work_mode === 'internal' ? 'primary' : 'success'}
+							onClick={() => setMigrateOpen(true)}
+							startIcon={<FuseSvgIcon size={15}>lucide:arrow-right-left</FuseSvgIcon>}
+							sx={{ textTransform: 'none', fontWeight: 700 }}
+						>
+							{order.job_work_mode === 'internal' ? 'Migrate to External' : 'Migrate to Internal'}
+						</Button>
+					)}
 					{isAdmin && (
 						<Button
 							variant="outlined"
@@ -206,6 +220,62 @@ function JobWorkOrderDetailView() {
 				</Stack>
 			}
 		>
+			{(order.migrated_from_order || order.migrated_from_mode || (order.migrated_orders?.length ?? 0) > 0) && (
+				<Alert
+					severity="info"
+					icon={<FuseSvgIcon size={18}>lucide:arrow-right-left</FuseSvgIcon>}
+				>
+					<Stack spacing={0.5}>
+						{order.migrated_from_order && (
+							<Typography variant="body2">
+								<b>Migrated from </b>
+								<Link to={`/apps/jobwork/orders/${order.migrated_from_order}`}>
+									<b>{order.migrated_from_order_number}</b>
+								</Link>
+								{order.migrated_from_mode_display
+									? ` (${order.migrated_from_mode_display} → ${order.job_work_mode_display})`
+									: ''}
+								{order.migrated_by_name ? ` by ${order.migrated_by_name}` : ''}
+								{order.migrated_at ? ` on ${fmtDateTime(order.migrated_at)}` : ''}
+								{order.migration_reason ? ` — ${order.migration_reason}` : ''}
+							</Typography>
+						)}
+						{!order.migrated_from_order && order.migrated_from_mode && (
+							<Typography variant="body2">
+								<b>Switched mid-way:</b> {order.migrated_from_mode_display} → {order.job_work_mode_display}
+								{order.migrated_by_name ? ` by ${order.migrated_by_name}` : ''}
+								{order.migrated_at ? ` on ${fmtDateTime(order.migrated_at)}` : ''}
+								{order.migration_reason ? ` — ${order.migration_reason}` : ''}
+							</Typography>
+						)}
+						{(order.migrated_orders?.length ?? 0) > 0 && (
+							<Stack
+								direction="row"
+								spacing={0.75}
+								alignItems="center"
+								flexWrap="wrap"
+								useFlexGap
+							>
+								<Typography variant="body2">
+									<b>Linked migrated orders:</b>
+								</Typography>
+								{order.migrated_orders.map((child) => (
+									<Chip
+										key={child.id}
+										size="small"
+										color={child.job_work_mode === 'internal' ? 'success' : 'primary'}
+										variant="outlined"
+										clickable
+										component={Link}
+										to={`/apps/jobwork/orders/${child.id}`}
+										label={`${child.order_number} · ${child.job_work_mode === 'internal' ? 'Internal' : 'External'} (${fmtQty(child.qty_for_job_work)} ${child.uom_code})`}
+									/>
+								))}
+							</Stack>
+						)}
+					</Stack>
+				</Alert>
+			)}
 			{order.is_forced_order && (
 				<Alert
 					severity="warning"
@@ -1014,6 +1084,16 @@ function JobWorkOrderDetailView() {
 				open={editOrder}
 				order={order}
 				onClose={() => setEditOrder(false)}
+			/>
+			<MigrateOrderModeDialog
+				open={migrateOpen}
+				order={order}
+				onClose={() => setMigrateOpen(false)}
+				onMigrated={(res) => {
+					if (res.migration_type === 'split' && res.migrated_order) {
+						navigate(`/apps/jobwork/orders/${res.migrated_order.id}`);
+					}
+				}}
 			/>
 			<AllocateMembersDialog
 				open={allocateOpen}
