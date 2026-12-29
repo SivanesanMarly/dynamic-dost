@@ -50,15 +50,17 @@ import {
 	useJobWorkBills,
 	useJobWorkDashboard,
 	useJobWorkIssues,
+	useJobWorkLedger,
 	useJobWorkReceipts,
 	useJobWorkSheets,
 	useJobWorkShortages,
 	useWaiveShortage
 } from '../../api/hooks/useJobWorkOperations';
+import { useJobWorkers } from '../../api/hooks/useJobWork';
 import { getErrorMessage } from '../../api/services/jobworkApi';
 import type { JobWorkAssignment, JobWorkBill, JobWorkShortage } from '../../api/types';
 
-const TAB_KEYS = ['assignments', 'issues', 'receipts', 'sheets', 'shortages', 'bills', 'scorecard'] as const;
+const TAB_KEYS = ['assignments', 'issues', 'receipts', 'sheets', 'shortages', 'bills', 'scorecard', 'ledger'] as const;
 const TAB_DATE_LABELS = [
 	'Assigned Date Filter',
 	'Issue Date Filter',
@@ -66,7 +68,8 @@ const TAB_DATE_LABELS = [
 	'Sheet Date Filter',
 	'Shortage Date Filter',
 	'Bill Date Filter',
-	'Scorecard Date Filter'
+	'Scorecard Date Filter',
+	'Ledger Date Filter'
 ] as const;
 
 function tabIndexFromKey(key: string | null): number {
@@ -85,6 +88,7 @@ export default function JobWorkOperationsView() {
 	const [dateRange, setDateRange] = useState<DateRangeValue>({ date_from: '', date_to: '' });
 	const [search, setSearch] = useState('');
 	const [statusFilter, setStatusFilter] = useState('');
+	const [ledgerWorkerId, setLedgerWorkerId] = useState('');
 
 	useEffect(() => {
 		if (tabParam) {
@@ -117,6 +121,13 @@ export default function JobWorkOperationsView() {
 		}),
 		[orderFilter, dateParams]
 	);
+	const ledgerParams = useMemo(
+		() => ({
+			...(ledgerWorkerId ? { worker: ledgerWorkerId } : {}),
+			...dateParams
+		}),
+		[ledgerWorkerId, dateParams]
+	);
 
 	const dashboard = useJobWorkDashboard(dateParams);
 	const assignments = useJobWorkAssignments(qParams);
@@ -125,6 +136,8 @@ export default function JobWorkOperationsView() {
 	const sheets = useJobWorkSheets(qParams);
 	const shortages = useJobWorkShortages(qParams);
 	const bills = useJobWorkBills(dateParams);
+	const ledger = useJobWorkLedger(ledgerParams, tab === 7);
+	const workersQuery = useJobWorkers();
 
 	const cancelAssign = useCancelAssignment();
 	const waiveShortage = useWaiveShortage();
@@ -333,7 +346,7 @@ export default function JobWorkOperationsView() {
 	};
 
 	const dash = dashboard.data;
-	const activeQuery = [assignments, issues, receipts, sheets, shortages, bills, dashboard][tab];
+	const activeQuery = [assignments, issues, receipts, sheets, shortages, bills, dashboard, ledger][tab];
 
 	const handleTabChange = (nextTab: number) => {
 		setTab(nextTab);
@@ -579,6 +592,10 @@ export default function JobWorkOperationsView() {
 						label="Worker Scorecard & Overdue"
 						sx={{ textTransform: 'none', fontWeight: 600 }}
 					/>
+					<Tab
+						label="Accounts & Party Ledger"
+						sx={{ textTransform: 'none', fontWeight: 600 }}
+					/>
 				</Tabs>
 
 				{tab < 6 && (
@@ -650,11 +667,12 @@ export default function JobWorkOperationsView() {
 								label="Bill Status"
 								value={statusFilter}
 								onChange={(e) => setStatusFilter(e.target.value)}
-								sx={{ minWidth: 160 }}
+								sx={{ minWidth: 170 }}
 							>
 								<MenuItem value="">All</MenuItem>
 								<MenuItem value="draft">Draft</MenuItem>
 								<MenuItem value="approved">Approved</MenuItem>
+								<MenuItem value="partially_paid">Partially Paid</MenuItem>
 								<MenuItem value="paid">Paid</MenuItem>
 								<MenuItem value="cancelled">Cancelled</MenuItem>
 							</TextField>
@@ -671,7 +689,7 @@ export default function JobWorkOperationsView() {
 						<Alert severity="error">Unable to load operational records.</Alert>
 					</Box>
 				) : (
-					<Box sx={{ p: tab === 6 ? 2.5 : 0 }}>
+					<Box sx={{ p: tab >= 6 ? 2.5 : 0 }}>
 						{/* TAB 0: ASSIGNMENTS */}
 						{tab === 0 && (
 							<TableContainer>
@@ -1356,9 +1374,33 @@ export default function JobWorkOperationsView() {
 													sx={{ fontWeight: 800 }}
 												>
 													{fmtCurrency(b.payable_amount)}
+													{Number(b.paid_amount ?? 0) > 0 && (
+														<Typography
+															variant="caption"
+															sx={{ display: 'block', color: 'success.main', fontWeight: 600 }}
+														>
+															Paid: {fmtCurrency(b.paid_amount)}
+															{Number(b.balance_amount ?? 0) > 0
+																? ` · Bal: ${fmtCurrency(b.balance_amount)}`
+																: ''}
+														</Typography>
+													)}
 												</TableCell>
 												<TableCell>
-													<BillStatusChip status={b.status} />
+													<Stack
+														spacing={0.5}
+														alignItems="flex-start"
+													>
+														<BillStatusChip status={b.status} />
+														{(b.payments_count ?? 0) > 0 && (
+															<Typography
+																variant="caption"
+																color="text.secondary"
+															>
+																{b.payments_count} term(s) paid
+															</Typography>
+														)}
+													</Stack>
 												</TableCell>
 												<TableCell align="right">
 													<Stack
@@ -1378,17 +1420,18 @@ export default function JobWorkOperationsView() {
 																Approve
 															</Button>
 														)}
-														{b.status === 'approved' && perms.confirmStage && (
-															<Button
-																size="small"
-																variant="contained"
-																color="success"
-																onClick={() => setPayBillTarget(b)}
-																sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
-															>
-																Mark Paid
-															</Button>
-														)}
+														{(b.status === 'approved' || b.status === 'partially_paid') &&
+															perms.confirmStage && (
+																<Button
+																	size="small"
+																	variant="contained"
+																	color="success"
+																	onClick={() => setPayBillTarget(b)}
+																	sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
+																>
+																	{b.status === 'partially_paid' ? 'Pay Next Term' : 'Pay Term'}
+																</Button>
+															)}
 														{(b.status === 'draft' || b.status === 'approved') &&
 															perms.confirmStage && (
 																<Button
@@ -1592,6 +1635,319 @@ export default function JobWorkOperationsView() {
 										</Table>
 									</TableContainer>
 								</Box>
+							</Stack>
+						)}
+
+						{/* TAB 7: ACCOUNTS & PARTY LEDGER */}
+						{tab === 7 && (
+							<Stack spacing={3}>
+								<Stack
+									direction="row"
+									justifyContent="space-between"
+									alignItems="center"
+									flexWrap="wrap"
+									gap={1.5}
+								>
+									<Box>
+										<Typography sx={{ fontWeight: 700, fontSize: 16 }}>
+											Job Worker Party Ledger & Statement of Account
+										</Typography>
+										<Typography
+											variant="caption"
+											color="text.secondary"
+										>
+											Tracks approved bills, multi-term installments, work-order advances, and live
+											closing balance per job worker
+										</Typography>
+									</Box>
+									<TextField
+										select
+										size="small"
+										label="Filter by Job Worker"
+										value={ledgerWorkerId}
+										onChange={(e) => setLedgerWorkerId(e.target.value)}
+										sx={{ minWidth: 240 }}
+									>
+										<MenuItem value="">All Job Workers</MenuItem>
+										{(workersQuery.data ?? []).map((w) => (
+											<MenuItem
+												key={w.id}
+												value={String(w.id)}
+											>
+												{w.name} ({w.worker_code})
+											</MenuItem>
+										))}
+									</TextField>
+								</Stack>
+
+								{ledger.data && (
+									<>
+										<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+											<Paper
+												variant="outlined"
+												sx={{ p: 1.75, borderRadius: 2 }}
+											>
+												<Typography
+													variant="caption"
+													color="text.secondary"
+												>
+													Total Billed (Approved)
+												</Typography>
+												<Typography sx={{ fontWeight: 800, fontSize: 18 }}>
+													{fmtCurrency(ledger.data.totals.total_billed)}
+												</Typography>
+											</Paper>
+											<Paper
+												variant="outlined"
+												sx={{ p: 1.75, borderRadius: 2 }}
+											>
+												<Typography
+													variant="caption"
+													color="text.secondary"
+												>
+													Total Paid (All Terms)
+												</Typography>
+												<Typography sx={{ fontWeight: 800, fontSize: 18, color: 'success.main' }}>
+													{fmtCurrency(ledger.data.totals.total_paid)}
+												</Typography>
+											</Paper>
+											<Paper
+												variant="outlined"
+												sx={{ p: 1.75, borderRadius: 2 }}
+											>
+												<Typography
+													variant="caption"
+													color="text.secondary"
+												>
+													Advances Paid (Unbilled)
+												</Typography>
+												<Typography sx={{ fontWeight: 800, fontSize: 18, color: 'info.main' }}>
+													{fmtCurrency(ledger.data.totals.advance_paid)}
+												</Typography>
+											</Paper>
+											<Paper
+												variant="outlined"
+												sx={{ p: 1.75, borderRadius: 2 }}
+											>
+												<Typography
+													variant="caption"
+													color="text.secondary"
+												>
+													Net Outstanding Balance
+												</Typography>
+												<Typography
+													sx={{
+														fontWeight: 800,
+														fontSize: 18,
+														color:
+															ledger.data.totals.outstanding_balance > 0
+																? 'warning.main'
+																: 'success.main'
+													}}
+												>
+													{fmtCurrency(ledger.data.totals.outstanding_balance)}
+												</Typography>
+											</Paper>
+										</div>
+
+										<Box>
+											<Typography sx={{ fontWeight: 700, fontSize: 15, mb: 1 }}>
+												Worker Outstanding Summary ({ledger.data.workers.length})
+											</Typography>
+											<TableContainer
+												component={Paper}
+												variant="outlined"
+												sx={{ borderRadius: 2 }}
+											>
+												<Table size="small">
+													<TableHead>
+														<TableRow>
+															<TableCell sx={{ fontWeight: 700 }}>Worker</TableCell>
+															<TableCell
+																align="right"
+																sx={{ fontWeight: 700 }}
+															>
+																Bills
+															</TableCell>
+															<TableCell
+																align="right"
+																sx={{ fontWeight: 700 }}
+															>
+																Total Billed
+															</TableCell>
+															<TableCell
+																align="right"
+																sx={{ fontWeight: 700 }}
+															>
+																Advances
+															</TableCell>
+															<TableCell
+																align="right"
+																sx={{ fontWeight: 700 }}
+															>
+																Total Paid
+															</TableCell>
+															<TableCell
+																align="right"
+																sx={{ fontWeight: 700 }}
+															>
+																Balance Payable
+															</TableCell>
+														</TableRow>
+													</TableHead>
+													<TableBody>
+														{ledger.data.workers.map((w) => (
+															<TableRow
+																key={w.worker_id}
+																hover
+																onClick={() => setLedgerWorkerId(String(w.worker_id))}
+																sx={{ cursor: 'pointer' }}
+															>
+																<TableCell>
+																	<b>{w.worker_name}</b>
+																	<Typography
+																		variant="caption"
+																		color="text.secondary"
+																		sx={{ display: 'block' }}
+																	>
+																		{w.worker_code} · {w.phone}
+																	</Typography>
+																</TableCell>
+																<TableCell align="right">
+																	{w.bills_count} bills / {w.payments_count} pmts
+																</TableCell>
+																<TableCell align="right">
+																	{fmtCurrency(w.total_billed)}
+																</TableCell>
+																<TableCell align="right">
+																	{fmtCurrency(w.advance_paid)}
+																</TableCell>
+																<TableCell
+																	align="right"
+																	sx={{ color: 'success.main', fontWeight: 700 }}
+																>
+																	{fmtCurrency(w.total_paid)}
+																</TableCell>
+																<TableCell
+																	align="right"
+																	sx={{
+																		fontWeight: 800,
+																		color:
+																			w.outstanding_balance > 0
+																				? 'warning.main'
+																				: 'success.main'
+																	}}
+																>
+																	{fmtCurrency(w.outstanding_balance)}
+																</TableCell>
+															</TableRow>
+														))}
+														{ledger.data.workers.length === 0 && (
+															<EmptyRow
+																colSpan={6}
+																message="No approved bills or payments found in this period."
+															/>
+														)}
+													</TableBody>
+												</Table>
+											</TableContainer>
+										</Box>
+
+										<Box>
+											<Typography sx={{ fontWeight: 700, fontSize: 15, mb: 1 }}>
+												Chronological Account Statement ({ledger.data.entries.length} entries)
+											</Typography>
+											<TableContainer
+												component={Paper}
+												variant="outlined"
+												sx={{ borderRadius: 2 }}
+											>
+												<Table size="small">
+													<TableHead>
+														<TableRow>
+															<TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
+															<TableCell sx={{ fontWeight: 700 }}>Ref #</TableCell>
+															<TableCell sx={{ fontWeight: 700 }}>Worker</TableCell>
+															<TableCell sx={{ fontWeight: 700 }}>Work Order</TableCell>
+															<TableCell sx={{ fontWeight: 700 }}>Particulars</TableCell>
+															<TableCell
+																align="right"
+																sx={{ fontWeight: 700 }}
+															>
+																Bill Payable (Cr)
+															</TableCell>
+															<TableCell
+																align="right"
+																sx={{ fontWeight: 700 }}
+															>
+																Paid (Dr)
+															</TableCell>
+															<TableCell
+																align="right"
+																sx={{ fontWeight: 700 }}
+															>
+																Running Balance
+															</TableCell>
+														</TableRow>
+													</TableHead>
+													<TableBody>
+														{ledger.data.entries.map((e) => (
+															<TableRow
+																key={e.id}
+																hover
+															>
+																<TableCell sx={{ whiteSpace: 'nowrap' }}>
+																	{fmtDate(e.date)}
+																</TableCell>
+																<TableCell>
+																	<b>{e.ref_number}</b>
+																</TableCell>
+																<TableCell>{e.worker_name}</TableCell>
+																<TableCell>{e.order_number || '—'}</TableCell>
+																<TableCell>
+																	{e.description}
+																	{e.payment_mode && (
+																		<Typography
+																			variant="caption"
+																			color="text.secondary"
+																			sx={{ display: 'block' }}
+																		>
+																			{e.payment_mode}
+																			{e.payment_reference
+																				? ` · Ref: ${e.payment_reference}`
+																				: ''}
+																		</Typography>
+																	)}
+																</TableCell>
+																<TableCell align="right">
+																	{e.credit > 0 ? fmtCurrency(e.credit) : '—'}
+																</TableCell>
+																<TableCell
+																	align="right"
+																	sx={{ color: 'success.main', fontWeight: 700 }}
+																>
+																	{e.debit > 0 ? fmtCurrency(e.debit) : '—'}
+																</TableCell>
+																<TableCell
+																	align="right"
+																	sx={{ fontWeight: 800 }}
+																>
+																	{fmtCurrency(e.running_balance)}
+																</TableCell>
+															</TableRow>
+														))}
+														{ledger.data.entries.length === 0 && (
+															<EmptyRow
+																colSpan={8}
+																message="No ledger entries yet."
+															/>
+														)}
+													</TableBody>
+												</Table>
+											</TableContainer>
+										</Box>
+									</>
+								)}
 							</Stack>
 						)}
 					</Box>

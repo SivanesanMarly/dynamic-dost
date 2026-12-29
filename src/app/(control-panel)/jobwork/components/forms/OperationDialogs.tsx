@@ -2396,7 +2396,7 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 	);
 }
 
-/* ───────────────────────── 6. Pay Bill Dialog ───────────────────────── */
+/* ───────────────────────── 6. Pay Bill Dialog (Multi-Term / Partial Support) ───────────────────────── */
 export function PayBillDialog({
 	open,
 	bill,
@@ -2407,22 +2407,67 @@ export function PayBillDialog({
 	onClose: () => void;
 }) {
 	const pay = usePayBill();
+	const [amount, setAmount] = useState('');
+	const [tdsAmount, setTdsAmount] = useState('0');
+	const [termLabel, setTermLabel] = useState('');
+	const [paymentDate, setPaymentDate] = useState(todayStr());
 	const [mode, setMode] = useState('NEFT');
 	const [reference, setReference] = useState('');
+	const [remarks, setRemarks] = useState('');
+
+	const remaining = bill ? Number(bill.balance_amount ?? bill.payable_amount ?? 0) : 0;
+	const paidSoFar = bill ? Number(bill.paid_amount ?? 0) : 0;
+	const postedPayments = (bill?.payments ?? []).filter((p) => p.status === 'posted');
 
 	useEffect(() => {
-		if (open) {
+		if (open && bill) {
+			const bal = Number(bill.balance_amount ?? bill.payable_amount ?? 0);
+			const nextIdx = (bill.payments ?? []).filter((p) => p.status === 'posted').length + 1;
+			setAmount(bal > 0 ? String(Number(bal.toFixed(2))) : '0');
+			setTdsAmount('0');
+			setTermLabel(nextIdx === 1 ? 'Term 1 Payment' : `Term ${nextIdx} Payment`);
+			setPaymentDate(todayStr());
 			setMode('NEFT');
 			setReference('');
+			setRemarks('');
 		}
-	}, [open]);
+	}, [open, bill]);
 
 	if (!bill) return null;
 
+	const setPct = (pct: number) => {
+		const val = pct === 100 ? remaining : Number(((remaining * pct) / 100).toFixed(2));
+		setAmount(String(val));
+	};
+
 	const submit = async () => {
+		const numAmt = Number(amount || 0);
+		const numTds = Number(tdsAmount || 0);
+		if (numAmt + numTds <= 0) {
+			enqueueSnackbar('Enter a payment amount greater than zero.', { variant: 'warning' });
+			return;
+		}
+		if (numAmt + numTds > remaining + 0.01) {
+			enqueueSnackbar(`Payment exceeds remaining balance (${fmtCurrency(remaining)}).`, { variant: 'error' });
+			return;
+		}
 		try {
-			await pay.mutateAsync({ id: bill.id, payment_mode: mode, payment_reference: reference });
-			enqueueSnackbar(`${bill.bill_number} marked as Paid`, { variant: 'success' });
+			const updated = await pay.mutateAsync({
+				id: bill.id,
+				amount: numAmt,
+				tds_amount: numTds,
+				payment_date: paymentDate || undefined,
+				term_label: termLabel.trim(),
+				payment_mode: mode,
+				payment_reference: reference.trim(),
+				remarks: remarks.trim()
+			});
+			enqueueSnackbar(
+				updated.status === 'paid'
+					? `${bill.bill_number} fully settled!`
+					: `Recorded ${fmtCurrency(numAmt)} on ${bill.bill_number} · Balance: ${fmtCurrency(updated.balance_amount)}`,
+				{ variant: 'success' }
+			);
 			onClose();
 		} catch (e) {
 			await fail(e);
@@ -2432,15 +2477,22 @@ export function PayBillDialog({
 	return (
 		<FormDialog
 			open={open}
-			title={`Record Payment — ${bill.bill_number}`}
-			submitLabel="Confirm Payment"
+			title={`Record Term Payment — ${bill.bill_number}`}
+			submitLabel="Record Payment"
 			saving={pay.isPending}
 			onClose={onClose}
 			onSubmit={submit}
-			maxWidth="xs"
+			maxWidth="sm"
 		>
 			<Alert severity="info">
 				Worker: <b>{bill.worker_name}</b> · Net Payable: <b>{fmtCurrency(bill.payable_amount)}</b>
+				{paidSoFar > 0 && (
+					<>
+						{' '}
+						· Already Paid: <b>{fmtCurrency(paidSoFar)}</b>
+					</>
+				)}{' '}
+				· Balance Due: <b>{fmtCurrency(remaining)}</b>
 				{bill.worker_bank_account && (
 					<>
 						<br />
@@ -2449,26 +2501,132 @@ export function PayBillDialog({
 					</>
 				)}
 			</Alert>
-			<TextField
-				select
-				label="Payment Mode"
-				value={mode}
-				onChange={(e) => setMode(e.target.value)}
+
+			<Stack
+				direction="row"
+				spacing={0.75}
+				alignItems="center"
+				flexWrap="wrap"
+				useFlexGap
 			>
-				{['NEFT', 'RTGS', 'IMPS', 'UPI', 'Bank Transfer', 'Cheque', 'Cash'].map((m) => (
-					<MenuItem
-						key={m}
-						value={m}
+				<Typography
+					variant="caption"
+					color="text.secondary"
+					sx={{ fontWeight: 700 }}
+				>
+					Quick Split:
+				</Typography>
+				{[25, 30, 50, 100].map((pct) => (
+					<Button
+						key={pct}
+						size="small"
+						variant="outlined"
+						onClick={() => setPct(pct)}
+						sx={{ minWidth: 0, px: 1, py: 0.25, fontSize: 11, textTransform: 'none', fontWeight: 700 }}
 					>
-						{m}
-					</MenuItem>
+						{pct === 100 ? 'Full Balance' : `${pct}%`}
+					</Button>
 				))}
-			</TextField>
+			</Stack>
+
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<TextField
+					label="Amount to Pay (₹)"
+					type="number"
+					size="small"
+					value={amount}
+					onChange={(e) => setAmount(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, max: remaining, step: '0.01' } }}
+				/>
+				<TextField
+					label="TDS Deducted (₹, optional)"
+					type="number"
+					size="small"
+					value={tdsAmount}
+					onChange={(e) => setTdsAmount(e.target.value)}
+					slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
+				/>
+				<TextField
+					label="Term / Installment Label"
+					size="small"
+					placeholder="e.g. Term 1 - 40% Part Payment"
+					value={termLabel}
+					onChange={(e) => setTermLabel(e.target.value)}
+				/>
+				<TextField
+					label="Payment Date"
+					type="date"
+					size="small"
+					value={paymentDate}
+					onChange={(e) => setPaymentDate(e.target.value)}
+					slotProps={{ inputLabel: { shrink: true } }}
+				/>
+				<TextField
+					select
+					size="small"
+					label="Payment Mode"
+					value={mode}
+					onChange={(e) => setMode(e.target.value)}
+				>
+					{['NEFT', 'RTGS', 'IMPS', 'UPI', 'Bank Transfer', 'Cheque', 'Cash'].map((m) => (
+						<MenuItem
+							key={m}
+							value={m}
+						>
+							{m}
+						</MenuItem>
+					))}
+				</TextField>
+				<TextField
+					size="small"
+					label="UTR / Cheque / Reference No."
+					value={reference}
+					onChange={(e) => setReference(e.target.value)}
+				/>
+			</div>
 			<TextField
-				label="UTR / Cheque / Reference No."
-				value={reference}
-				onChange={(e) => setReference(e.target.value)}
+				size="small"
+				label="Remarks (optional)"
+				value={remarks}
+				onChange={(e) => setRemarks(e.target.value)}
 			/>
+
+			{postedPayments.length > 0 && (
+				<Paper
+					variant="outlined"
+					sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}
+				>
+					<Typography
+						variant="caption"
+						sx={{ fontWeight: 700, display: 'block', mb: 0.75 }}
+					>
+						Previous Installments on {bill.bill_number} ({postedPayments.length})
+					</Typography>
+					<Stack spacing={0.5}>
+						{postedPayments.map((p) => (
+							<Stack
+								key={p.id}
+								direction="row"
+								justifyContent="space-between"
+								alignItems="center"
+								spacing={1}
+							>
+								<Typography variant="caption">
+									<b>{p.payment_number}</b> · {p.term_label || p.payment_type_display} (
+									{fmtDate(p.payment_date)} · {p.payment_mode}
+									{p.payment_reference ? ` · ${p.payment_reference}` : ''})
+								</Typography>
+								<Typography
+									variant="caption"
+									sx={{ fontWeight: 700, color: 'success.main', whiteSpace: 'nowrap' }}
+								>
+									{fmtCurrency(p.total_settled)}
+								</Typography>
+							</Stack>
+						))}
+					</Stack>
+				</Paper>
+			)}
 		</FormDialog>
 	);
 }
