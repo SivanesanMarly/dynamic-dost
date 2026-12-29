@@ -27,11 +27,12 @@ import { StockStatusChip } from '../ui/StatusChips';
 import { fmtDate, fmtQty } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import SetupBanner from '../ui/SetupBanner';
+import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import CreateOrderDialog from '../forms/CreateOrderDialog';
 import { ForceOrderDialog } from '../forms/ForceOrderDialog';
 import { useSalesOrderOptions, useStockCheck } from '../../api/hooks/useJobWorkOrders';
 import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
-import { SalesOrderOption, StockCheckLine } from '../../api/types';
+import { JobWorkMode, SalesOrderOption, StockCheckLine } from '../../api/types';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 
 type WarehouseOption = { id: number; name: string; code: string };
@@ -47,6 +48,8 @@ function JobWorkOrderCreateView() {
 	const { data: rawWarehouses = [], isLoading: loadingWh } = useWarehousesMinimal();
 	const warehouses = Array.isArray(rawWarehouses) ? (rawWarehouses as WarehouseOption[]) : [];
 
+	const initialMode: JobWorkMode = params.get('mode') === 'internal' ? 'internal' : 'external';
+	const [workMode, setWorkMode] = useState<JobWorkMode>(initialMode);
 	const [soId, setSoId] = useState<number | null>(params.get('salesOrder') ? Number(params.get('salesOrder')) : null);
 	const [selectedWh, setSelectedWh] = useState<WarehouseOption[]>([]);
 	const [line, setLine] = useState<StockCheckLine | null>(null);
@@ -69,7 +72,7 @@ function JobWorkOrderCreateView() {
 	return (
 		<PageShell
 			title="New Job Work Order"
-			subtitle="Step 1: Pick an approved Sales Order → Step 2: Check stock & click Create Job Work"
+			subtitle="Step 1: Choose External or Internal Job Work → Step 2: Pick an approved Sales Order → Step 3: Create Job Work"
 			icon="lucide:clipboard-plus"
 			actions={
 				<Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
@@ -88,7 +91,7 @@ function JobWorkOrderCreateView() {
 						variant="outlined"
 						color="inherit"
 						component={Link}
-						to="/apps/jobwork/orders"
+						to={`/apps/jobwork/orders?mode=${workMode}`}
 						sx={{ textTransform: 'none' }}
 					>
 						Back to job work orders
@@ -97,6 +100,10 @@ function JobWorkOrderCreateView() {
 			}
 		>
 			<SetupBanner />
+			<JobWorkModeSelector
+				value={workMode}
+				onChange={(next) => setWorkMode((next || 'external') as JobWorkMode)}
+			/>
 			<Paper
 				variant="outlined"
 				sx={{ p: 2, borderRadius: 3 }}
@@ -359,6 +366,7 @@ function JobWorkOrderCreateView() {
 
 			<CreateOrderDialog
 				open={!!line}
+				defaultMode={workMode}
 				salesOrder={check ?? null}
 				line={line}
 				onClose={() => setLine(null)}
@@ -370,6 +378,7 @@ function JobWorkOrderCreateView() {
 
 			<ForceOrderDialog
 				open={forceOpen}
+				defaultMode={workMode}
 				onClose={() => setForceOpen(false)}
 				onCreated={(order) => {
 					setForceOpen(false);

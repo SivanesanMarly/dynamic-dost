@@ -444,6 +444,22 @@ const navigationConfig: FuseNavItemType[] = [
 				auth: ['admin', 'perm:jobwork.view']
 			},
 			{
+				id: 'jobwork.external',
+				title: '1. External Job Work',
+				type: 'item',
+				icon: 'lucide:building-2',
+				url: '/apps/jobwork/orders?mode=external',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
+				id: 'jobwork.internal',
+				title: '2. Internal Job Work',
+				type: 'item',
+				icon: 'lucide:factory',
+				url: '/apps/jobwork/orders?mode=internal',
+				auth: ['admin', 'perm:jobwork.view']
+			},
+			{
 				id: 'jobwork.orders.new',
 				title: 'New Job Work Order',
 				type: 'item',
@@ -454,7 +470,7 @@ const navigationConfig: FuseNavItemType[] = [
 			},
 			{
 				id: 'jobwork.orders',
-				title: 'Job Work Orders',
+				title: 'All Job Work Orders',
 				type: 'item',
 				icon: 'lucide:clipboard-list',
 				url: '/apps/jobwork/orders',

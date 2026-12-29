@@ -31,7 +31,13 @@ import FormDialog from '../ui/FormDialog';
 import ReservationsPanel from '../ui/ReservationsPanel';
 import { AllocateMembersDialog } from '../ui/AllocateMembersDialog';
 import { UpdateOrderStatusDialog } from '../ui/UpdateOrderStatusDialog';
-import { ForcedOrderChip, ManagerStatusChip, OrderStatusChip, WarehouseStatusChip } from '../ui/StatusChips';
+import {
+	ForcedOrderChip,
+	JobWorkModeChip,
+	ManagerStatusChip,
+	OrderStatusChip,
+	WarehouseStatusChip
+} from '../ui/StatusChips';
 import { fmtDate, fmtDateTime, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import EditOrderDialog from '../forms/EditOrderDialog';
@@ -441,6 +447,15 @@ function JobWorkOrderDetailView() {
 			>
 				<Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
 					<OrderStatusChip status={order.status} />
+					<JobWorkModeChip mode={order.job_work_mode} />
+					{order.department_name && (
+						<Chip
+							size="small"
+							color="success"
+							variant="outlined"
+							label={`Dept: ${order.department_name}`}
+						/>
+					)}
 					{order.is_forced_order && <ForcedOrderChip />}
 					<Chip
 						size="small"

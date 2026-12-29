@@ -95,6 +95,7 @@ export interface JobWorkCompanyMember extends JobWorkMemberRef {
 }
 
 /* ───────────────────────── Phase 2 ───────────────────────── */
+export type JobWorkMode = 'external' | 'internal';
 export type StageStatus = 'locked' | 'ready' | 'in_progress' | 'completed' | 'skipped';
 export type OrderStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 export type WarehouseStatus = 'pending' | 'material_ready' | 'dispatched' | 'partial_received' | 'received';
@@ -159,6 +160,10 @@ export interface JobWorkDeliveryChallanRef {
 export interface JobWorkOrder {
 	id: number;
 	order_number: string;
+	job_work_mode: JobWorkMode;
+	job_work_mode_display: string;
+	department: number | null;
+	department_name: string | null;
 	order_date: string;
 	sales_order: number | null;
 	sales_order_number: string | null;
@@ -275,6 +280,8 @@ export interface StageInput {
 }
 
 export interface CreateJobWorkOrderInput {
+	job_work_mode?: JobWorkMode;
+	department?: number | null;
 	sales_order_item?: number | null;
 	product?: number | null;
 	uom?: number | null;
@@ -590,15 +597,19 @@ export interface JobWorkBill {
 
 export interface JobWorkDashboard {
 	is_admin_scope?: boolean;
+	job_work_mode?: JobWorkMode | null;
 	date_from?: string | null;
 	date_to?: string | null;
 	orders: {
 		total: number;
+		external?: number;
+		internal?: number;
 		pending: number;
 		in_progress: number;
 		completed: number;
 		cancelled: number;
 		overdue: number;
+		forced?: number;
 	};
 	operations: {
 		active_assignments: number;

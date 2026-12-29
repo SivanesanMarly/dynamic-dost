@@ -19,6 +19,7 @@ export interface JobWorkOrderListParams {
 	due_to?: string;
 	assigned_member?: number | string;
 	status?: string;
+	job_work_mode?: 'external' | 'internal' | '';
 }
 
 export const jobworkOrdersApi = {
@@ -30,6 +31,7 @@ export const jobworkOrdersApi = {
 		if (params?.due_to) searchParams.due_to = params.due_to;
 		if (params?.assigned_member) searchParams.assigned_member = String(params.assigned_member);
 		if (params?.status) searchParams.status = params.status;
+		if (params?.job_work_mode) searchParams.job_work_mode = params.job_work_mode;
 		const res = await api.get(ORDERS, { searchParams }).json<{ results: JobWorkOrder[] }>();
 		return res.results;
 	},

@@ -117,6 +117,19 @@ export const ForcedOrderChip = ({ label = 'Forced Order' }: { label?: string }) 
 	/>
 );
 
+export const JobWorkModeChip = ({ mode }: { mode?: 'external' | 'internal' }) => {
+	const isInternal = mode === 'internal';
+	return (
+		<Chip
+			size="small"
+			color={isInternal ? 'success' : 'primary'}
+			variant="outlined"
+			label={isInternal ? 'Internal' : 'External'}
+			sx={{ fontWeight: 700, fontSize: 11 }}
+		/>
+	);
+};
+
 export const StageStatusChip = ({ status }: { status: StageStatus }) => (
 	<Chip
 		size="small"

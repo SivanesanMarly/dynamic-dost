@@ -4,15 +4,22 @@ import { useMemo, useState } from 'react';
 import { Alert, Box, Button, Chip, IconButton, MenuItem, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 import Link from '@fuse/core/Link';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { GradientButton, KpiTile } from '@/components/admin/AdminUI';
 import PageShell from '../ui/PageShell';
 import MasterTable, { MasterColumn } from '../ui/MasterTable';
-import { ForcedOrderChip, ManagerStatusChip, OrderStatusChip, WarehouseStatusChip } from '../ui/StatusChips';
+import {
+	ForcedOrderChip,
+	JobWorkModeChip,
+	ManagerStatusChip,
+	OrderStatusChip,
+	WarehouseStatusChip
+} from '../ui/StatusChips';
 import { jobworkAccent } from '../ui/accent';
 import { fmtCurrency, fmtDate, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import { DateRangeFilterBar, DateRangeValue } from '../ui/DateRangeFilterBar';
+import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import { AllocateMembersDialog } from '../ui/AllocateMembersDialog';
 import { UpdateOrderStatusDialog } from '../ui/UpdateOrderStatusDialog';
 import { ForceOrderDialog } from '../forms/ForceOrderDialog';
@@ -20,10 +27,24 @@ import { useJobWorkCompanyMembers, useJobWorkOrders } from '../../api/hooks/useJ
 import { useJobWorkDashboard } from '../../api/hooks/useJobWorkOperations';
 import { useErrorMessage, useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import SetupBanner from '../ui/SetupBanner';
-import { JobWorkOrder } from '../../api/types';
+import { JobWorkMode, JobWorkOrder } from '../../api/types';
 
 function JobWorkOrdersView() {
 	const navigate = useNavigate();
+	const [searchParams, setSearchParams] = useSearchParams();
+	const rawMode = (searchParams.get('mode') || '').toLowerCase();
+	const workMode: JobWorkMode | '' = rawMode === 'external' || rawMode === 'internal' ? rawMode : '';
+
+	const setWorkMode = (next: JobWorkMode | '') => {
+		const nextParams = new URLSearchParams(searchParams);
+		if (next) {
+			nextParams.set('mode', next);
+		} else {
+			nextParams.delete('mode');
+		}
+		setSearchParams(nextParams, { replace: true });
+	};
+
 	const perms = useJobWorkPerms();
 	const { data: statusInfo } = useJobWorkStatus();
 	const isAdmin = !!statusInfo?.is_admin;
@@ -40,15 +61,17 @@ function JobWorkOrdersView() {
 		() => ({
 			date_from: dateRange.date_from || undefined,
 			date_to: dateRange.date_to || undefined,
-			assigned_member: memberFilter || undefined
+			assigned_member: memberFilter || undefined,
+			job_work_mode: workMode || undefined
 		}),
-		[dateRange, memberFilter]
+		[dateRange, memberFilter, workMode]
 	);
 
 	const { data = [], isLoading, error } = useJobWorkOrders(queryParams);
 	const { data: dash } = useJobWorkDashboard({
 		date_from: dateRange.date_from || undefined,
-		date_to: dateRange.date_to || undefined
+		date_to: dateRange.date_to || undefined,
+		job_work_mode: workMode || undefined
 	});
 	const { data: companyMembers = [] } = useJobWorkCompanyMembers(isAdmin);
 	const errorMessage = useErrorMessage(error);
@@ -85,6 +108,7 @@ function JobWorkOrdersView() {
 						>
 							{r.order_number}
 						</Typography>
+						<JobWorkModeChip mode={r.job_work_mode} />
 						{r.is_forced_order && <ForcedOrderChip />}
 					</Stack>
 					<Typography
@@ -94,6 +118,7 @@ function JobWorkOrdersView() {
 					>
 						{r.sales_order_number || 'Direct Force Order'}
 						{r.customer_po_ref ? ` · PO ${r.customer_po_ref}` : ''}
+						{r.department_name ? ` · Dept: ${r.department_name}` : ''}
 					</Typography>
 				</Box>
 			)
@@ -304,6 +329,15 @@ function JobWorkOrdersView() {
 		>
 			<SetupBanner />
 
+			<JobWorkModeSelector
+				value={workMode}
+				onChange={setWorkMode}
+				allowAll
+				compact
+				externalCount={dash?.orders.external ?? 0}
+				internalCount={dash?.orders.internal ?? 0}
+			/>
+
 			{statusInfo && !isAdmin && (
 				<Alert
 					severity="info"
@@ -479,10 +513,20 @@ function JobWorkOrdersView() {
 								{perms.createOrder && (
 									<GradientButton
 										accent={jobworkAccent}
-										onClick={() => navigate('/apps/jobwork/orders/new')}
+										onClick={() =>
+											navigate(
+												workMode
+													? `/apps/jobwork/orders/new?mode=${workMode}`
+													: '/apps/jobwork/orders/new'
+											)
+										}
 										startIcon={<FuseSvgIcon size={16}>lucide:plus</FuseSvgIcon>}
 									>
-										New job work order
+										{workMode === 'internal'
+											? 'New Internal Job Work'
+											: workMode === 'external'
+												? 'New External Job Work'
+												: 'New job work order'}
 									</GradientButton>
 								)}
 							</>
@@ -505,6 +549,7 @@ function JobWorkOrdersView() {
 
 			<ForceOrderDialog
 				open={forceOpen}
+				defaultMode={workMode || 'external'}
 				onClose={() => setForceOpen(false)}
 				onCreated={(order) => {
 					setForceOpen(false);

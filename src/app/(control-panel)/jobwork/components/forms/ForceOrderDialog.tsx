@@ -17,13 +17,17 @@ import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 import { enqueueSnackbar } from 'notistack';
 import { useProducts } from '@/app/(control-panel)/products/api/hooks/useProducts';
 import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
+import { useDepartmentsMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
 import type { Product, UnitOfMeasure } from '@/app/(control-panel)/products/api/types';
 import FormDialog from '../ui/FormDialog';
 import { getTodayIso } from '../ui/DateRangeFilterBar';
+import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import { useJobWorkCategories } from '../../api/hooks/useJobWork';
 import { useCreateJobWorkOrder, useJobWorkCompanyMembers } from '../../api/hooks/useJobWorkOrders';
 import { getErrorMessage } from '../../api/services/jobworkApi';
-import type { JobWorkCompanyMember, JobWorkOrder, SkipReasonType } from '../../api/types';
+import type { JobWorkCompanyMember, JobWorkMode, JobWorkOrder, SkipReasonType } from '../../api/types';
+
+type DeptOption = { id: number; name: string; code?: string };
 
 type StageRow = {
 	category: number;
@@ -39,26 +43,35 @@ type StageRow = {
 
 export function ForceOrderDialog({
 	open,
+	defaultMode = 'external',
 	onClose,
 	onCreated
 }: {
 	open: boolean;
+	defaultMode?: JobWorkMode;
 	onClose: () => void;
 	onCreated: (order: JobWorkOrder) => void;
 }) {
 	const { data: rawProducts = [], isLoading: productsLoading } = useProducts();
 	const { data: rawUoms = [], isLoading: uomsLoading } = useUoms();
+	const { data: rawDepartments = [], isLoading: departmentsLoading } = useDepartmentsMinimal();
 	const { data: categories = [] } = useJobWorkCategories();
 	const { data: members = [], isLoading: membersLoading } = useJobWorkCompanyMembers(open);
 	const create = useCreateJobWorkOrder();
 
 	const products = useMemo(() => (Array.isArray(rawProducts) ? (rawProducts as Product[]) : []), [rawProducts]);
 	const uoms = useMemo(() => (Array.isArray(rawUoms) ? (rawUoms as UnitOfMeasure[]) : []), [rawUoms]);
+	const departments = useMemo(
+		() => (Array.isArray(rawDepartments) ? (rawDepartments as DeptOption[]) : []),
+		[rawDepartments]
+	);
 	const activeCategories = useMemo(
 		() => categories.filter((c) => c.is_active).sort((a, b) => a.sequence - b.sequence),
 		[categories]
 	);
 
+	const [jobWorkMode, setJobWorkMode] = useState<JobWorkMode>(defaultMode);
+	const [departmentId, setDepartmentId] = useState<number | null>(null);
 	const [product, setProduct] = useState<Product | null>(null);
 	const [uomId, setUomId] = useState<number | null>(null);
 	const [qty, setQty] = useState('100');
@@ -78,6 +91,8 @@ export function ForceOrderDialog({
 		}
 		if (!initRef.current) {
 			const today = getTodayIso();
+			setJobWorkMode(defaultMode);
+			setDepartmentId(null);
 			setProduct(null);
 			setUomId(null);
 			setQty('100');
@@ -102,7 +117,7 @@ export function ForceOrderDialog({
 			);
 			initRef.current = true;
 		}
-	}, [open, activeCategories]);
+	}, [open, activeCategories, defaultMode]);
 
 	useEffect(() => {
 		if (open && rows.length === 0 && activeCategories.length > 0) {
@@ -152,6 +167,8 @@ export function ForceOrderDialog({
 		if (!canSubmit || !product || !uomId) return;
 		try {
 			const order = await create.mutateAsync({
+				job_work_mode: jobWorkMode,
+				department: jobWorkMode === 'internal' ? departmentId : null,
 				sales_order_item: null,
 				product: product.id,
 				uom: uomId,
@@ -202,6 +219,34 @@ export function ForceOrderDialog({
 				exists yet. The order is flagged as <b>Forced Order</b> and routed directly to your selected Warehouse
 				and Manager logins.
 			</Alert>
+
+			<JobWorkModeSelector
+				compact
+				value={jobWorkMode}
+				onChange={(next) => {
+					if (next === 'external' || next === 'internal') setJobWorkMode(next);
+				}}
+			/>
+
+			{jobWorkMode === 'internal' && (
+				<Autocomplete
+					options={departments}
+					loading={departmentsLoading}
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+					getOptionLabel={(o) => (o.code ? `${o.code} · ${o.name}` : o.name)}
+					isOptionEqualToValue={(a, b) => a.id === b.id}
+					value={departments.find((d) => d.id === departmentId) ?? null}
+					onChange={(_, v) => setDepartmentId(v?.id ?? null)}
+					renderInput={(p) => (
+						<TextField
+							{...p}
+							size="small"
+							label="Internal Department / Floor (Optional)"
+							placeholder="Choose in-house department..."
+						/>
+					)}
+				/>
+			)}
 
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
 				<div className="sm:col-span-5">

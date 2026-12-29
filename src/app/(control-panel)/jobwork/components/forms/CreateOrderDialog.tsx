@@ -22,6 +22,8 @@ import FormDialog from '../ui/FormDialog';
 import { fmtQty } from '../ui/format';
 import { getTodayIso } from '../ui/DateRangeFilterBar';
 import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
+import { useDepartmentsMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
+import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import { useCreateJobWorkOrder, useJobWorkCompanyMembers } from '../../api/hooks/useJobWorkOrders';
 import { useJobWorkCategories } from '../../api/hooks/useJobWork';
 import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
@@ -29,11 +31,14 @@ import { getErrorMessage } from '../../api/services/jobworkApi';
 import {
 	DeliveryMode,
 	JobWorkCompanyMember,
+	JobWorkMode,
 	JobWorkOrder,
 	SkipReasonType,
 	StockCheckLine,
 	StockCheckResult
 } from '../../api/types';
+
+type DeptOption = { id: number; name: string; code?: string };
 
 type Row = {
 	category: number;
@@ -49,20 +54,28 @@ type Row = {
 
 type Props = {
 	open: boolean;
+	defaultMode?: JobWorkMode;
 	salesOrder: StockCheckResult | null;
 	line: StockCheckLine | null;
 	onClose: () => void;
 	onCreated: (order: JobWorkOrder) => void;
 };
 
-function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props) {
+function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, onClose, onCreated }: Props) {
 	const { data: categories = [] } = useJobWorkCategories();
 	const { data: uoms = [], isLoading: uomsLoading } = useUoms();
+	const { data: rawDepartments = [], isLoading: departmentsLoading } = useDepartmentsMinimal();
+	const departments = useMemo(
+		() => (Array.isArray(rawDepartments) ? (rawDepartments as DeptOption[]) : []),
+		[rawDepartments]
+	);
 	const { data: status } = useJobWorkStatus();
 	const isAdmin = !!status?.is_admin;
 	const { data: members = [], isLoading: membersLoading } = useJobWorkCompanyMembers(open && isAdmin);
 	const { mutateAsync, isPending } = useCreateJobWorkOrder();
 
+	const [jobWorkMode, setJobWorkMode] = useState<JobWorkMode>(defaultMode);
+	const [departmentId, setDepartmentId] = useState<number | null>(null);
 	const [fromStock, setFromStock] = useState('0');
 	const [forJob, setForJob] = useState('0');
 	const [mode, setMode] = useState<DeliveryMode>('partial');
@@ -93,6 +106,8 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 			const job = Number(line.suggested_job_work_qty) || Number(line.remaining_qty);
 			const stock = Number(line.remaining_qty) - job;
 			const today = getTodayIso();
+			setJobWorkMode(defaultMode);
+			setDepartmentId(null);
 			setFromStock(String(stock > 0 ? stock : 0));
 			setForJob(String(job));
 			setMode(stock > 0 ? 'partial' : 'full');
@@ -119,7 +134,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 			initKeyRef.current = key;
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [open, lineItemId]);
+	}, [open, lineItemId, defaultMode]);
 
 	// Populate stage rows once if categories finish loading after the dialog opens
 	useEffect(() => {
@@ -176,6 +191,8 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 
 		try {
 			const order = await mutateAsync({
+				job_work_mode: jobWorkMode,
+				department: jobWorkMode === 'internal' ? departmentId : null,
 				sales_order_item: line.sales_order_item,
 				qty_from_stock: fromStock || 0,
 				qty_for_job_work: forJob,
@@ -209,7 +226,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 			enqueueSnackbar(
 				forceOrder
 					? `Force Job work order ${order.order_number} placed`
-					: `Job work order ${order.order_number} created`,
+					: `${jobWorkMode === 'internal' ? 'Internal' : 'External'} job work order ${order.order_number} created`,
 				{ variant: 'success' }
 			);
 			onCreated(order);
@@ -229,14 +246,42 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 	return (
 		<FormDialog
 			open={open}
-			title={`Create job work – ${line.product_name}`}
-			submitLabel="Create job work order"
+			title={`Create ${jobWorkMode === 'internal' ? 'Internal' : 'External'} Job Work – ${line.product_name}`}
+			submitLabel={`Create ${jobWorkMode === 'internal' ? 'Internal' : 'External'} Job Work`}
 			saving={isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="lg"
 		>
+			<JobWorkModeSelector
+				compact
+				value={jobWorkMode}
+				onChange={(next) => {
+					if (next === 'external' || next === 'internal') setJobWorkMode(next);
+				}}
+			/>
+
+			{jobWorkMode === 'internal' && (
+				<Autocomplete
+					options={departments}
+					loading={departmentsLoading}
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+					getOptionLabel={(o) => (o.code ? `${o.code} · ${o.name}` : o.name)}
+					isOptionEqualToValue={(a, b) => a.id === b.id}
+					value={departments.find((d) => d.id === departmentId) ?? null}
+					onChange={(_, v) => setDepartmentId(v?.id ?? null)}
+					renderInput={(p) => (
+						<TextField
+							{...p}
+							size="small"
+							label="Internal Department / Floor (Optional)"
+							placeholder="Choose in-house department..."
+						/>
+					)}
+				/>
+			)}
+
 			<Alert
 				severity="info"
 				sx={{ alignItems: 'center' }}
