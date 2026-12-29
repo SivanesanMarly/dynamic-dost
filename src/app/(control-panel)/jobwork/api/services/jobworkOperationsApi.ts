@@ -5,12 +5,16 @@ import type {
 	JobWorkDashboard,
 	JobWorkIssue,
 	JobWorkJobSheet,
+	JobWorkLedgerResponse,
+	JobWorkOrderAccounts,
+	JobWorkPayment,
 	JobWorkReceipt,
 	JobWorkShortage,
+	PaymentType,
 	ZipEndType
 } from '../types';
 
-type Resource = 'assignments' | 'issues' | 'receipts' | 'shortages' | 'sheets' | 'bills';
+type Resource = 'assignments' | 'issues' | 'receipts' | 'shortages' | 'sheets' | 'bills' | 'payments';
 type QueryParams = Record<string, string | number | boolean | undefined | null>;
 
 const url = (resource: Resource) => `jobwork/operations/${resource}/`;
@@ -90,9 +94,55 @@ export interface CreateBillPayload {
 	remarks?: string;
 }
 
+export interface PayBillPayload {
+	payment_mode: string;
+	payment_reference: string;
+	amount?: string | number | null;
+	tds_amount?: string | number;
+	payment_date?: string;
+	term_label?: string;
+	payment_type?: PaymentType;
+	payment_term?: number | null;
+	remarks?: string;
+}
+
+export interface RecordPaymentPayload {
+	job_order?: number | null;
+	bill?: number | null;
+	worker?: number | null;
+	payment_term?: number | null;
+	payment_type?: PaymentType;
+	term_label?: string;
+	payment_date?: string;
+	amount: string | number;
+	tds_amount?: string | number;
+	payment_mode: string;
+	payment_reference?: string;
+	remarks?: string;
+}
+
+export interface PaymentTermInput {
+	id?: number;
+	term_label: string;
+	percentage: string | number;
+	planned_amount: string | number;
+	due_date?: string | null;
+	worker?: number | null;
+	notes?: string;
+}
+
 export const jobworkOperationsApi = {
 	dashboard: (params?: QueryParams): Promise<JobWorkDashboard> =>
 		api.get('jobwork/dashboard/', { searchParams: cleanParams(params) }).json(),
+
+	ledger: (params?: QueryParams): Promise<JobWorkLedgerResponse> =>
+		api.get('jobwork/ledger/', { searchParams: cleanParams(params) }).json(),
+
+	orderAccounts: (orderId: number): Promise<JobWorkOrderAccounts> =>
+		api.get(`jobwork/orders/${orderId}/accounts/`).json(),
+
+	saveOrderPaymentTerms: (orderId: number, terms: PaymentTermInput[]): Promise<JobWorkOrderAccounts> =>
+		api.post(`jobwork/orders/${orderId}/payment-terms/`, { json: { terms } }).json(),
 
 	list: <T>(resource: Resource, params?: QueryParams): Promise<T[]> =>
 		api.get(url(resource), { searchParams: cleanParams(params) }).json(),
@@ -110,6 +160,7 @@ export const jobworkOperationsApi = {
 	shortages: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkShortage>('shortages', params),
 	sheets: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkJobSheet>('sheets', params),
 	bills: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkBill>('bills', params),
+	payments: (params?: QueryParams) => jobworkOperationsApi.list<JobWorkPayment>('payments', params),
 
 	getIssue: (id: number) => jobworkOperationsApi.get<JobWorkIssue>('issues', id),
 	getSheet: (idOrStageId: number) => jobworkOperationsApi.get<JobWorkJobSheet>('sheets', idOrStageId),
@@ -129,10 +180,14 @@ export const jobworkOperationsApi = {
 
 	createBill: (data: CreateBillPayload) => jobworkOperationsApi.create<JobWorkBill>('bills', data),
 	approveBill: (id: number) => jobworkOperationsApi.action<JobWorkBill>('bills', id, 'approve'),
-	payBill: (id: number, payment_mode: string, payment_reference: string) =>
-		jobworkOperationsApi.action<JobWorkBill>('bills', id, 'pay', { payment_mode, payment_reference }),
+	payBill: (id: number, payload: PayBillPayload) =>
+		jobworkOperationsApi.action<JobWorkBill>('bills', id, 'pay', payload),
 	cancelBill: (id: number, reason: string) =>
 		jobworkOperationsApi.action<JobWorkBill>('bills', id, 'cancel', { reason }),
+
+	recordPayment: (data: RecordPaymentPayload) => jobworkOperationsApi.create<JobWorkPayment>('payments', data),
+	cancelPayment: (id: number, reason: string) =>
+		jobworkOperationsApi.action<JobWorkPayment>('payments', id, 'cancel', { reason }),
 
 	currentWorkerRate: (workerId: number, jobTypeId: number): Promise<{ rate: string; source: string; rate_id: number | null }> =>
 		api

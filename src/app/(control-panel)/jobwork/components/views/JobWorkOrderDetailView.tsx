@@ -29,6 +29,7 @@ import PageShell from '../ui/PageShell';
 import StageCard from '../ui/StageCard';
 import FormDialog from '../ui/FormDialog';
 import ReservationsPanel from '../ui/ReservationsPanel';
+import JobWorkOrderAccountsPanel from '../ui/JobWorkOrderAccountsPanel';
 import { AllocateMembersDialog } from '../ui/AllocateMembersDialog';
 import { UpdateOrderStatusDialog } from '../ui/UpdateOrderStatusDialog';
 import {
@@ -996,6 +997,11 @@ function JobWorkOrderDetailView() {
 					</TableContainer>
 				)}
 			</Paper>
+
+			<JobWorkOrderAccountsPanel
+				order={order}
+				canManage={perms.confirmStage || isAdmin}
+			/>
 
 			<ReservationsPanel
 				orderId={order.id}

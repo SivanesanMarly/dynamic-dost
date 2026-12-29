@@ -67,8 +67,9 @@ const ASSIGNMENT: Record<AssignmentStatus, { label: string; color: Color }> = {
 };
 
 const BILL: Record<BillStatus, { label: string; color: Color }> = {
-	draft: { label: 'Draft', color: 'warning' },
+	draft: { label: 'Draft', color: 'default' },
 	approved: { label: 'Approved', color: 'info' },
+	partially_paid: { label: 'Partially Paid', color: 'warning' },
 	paid: { label: 'Paid', color: 'success' },
 	cancelled: { label: 'Cancelled', color: 'error' }
 };

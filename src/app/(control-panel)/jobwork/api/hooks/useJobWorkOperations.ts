@@ -5,6 +5,9 @@ import {
 	CreateIssuePayload,
 	CreateReceiptPayload,
 	GenerateJobSheetPayload,
+	PayBillPayload,
+	PaymentTermInput,
+	RecordPaymentPayload,
 	jobworkOperationsApi as api
 } from '../services/jobworkOperationsApi';
 
@@ -20,6 +23,29 @@ export const useJobWorkDashboard = (params?: Params) =>
 		queryKey: ['jobwork', 'dashboard', params ?? {}],
 		queryFn: () => api.dashboard(params)
 	});
+
+export const useJobWorkLedger = (params?: Params, enabled = true) =>
+	useQuery({
+		queryKey: ['jobwork', 'ledger', params ?? {}],
+		queryFn: () => api.ledger(params),
+		enabled
+	});
+
+export const useOrderAccounts = (orderId: number) =>
+	useQuery({
+		queryKey: ['jobwork', 'orders', orderId, 'accounts'],
+		queryFn: () => api.orderAccounts(orderId),
+		enabled: !!orderId
+	});
+
+export const useSaveOrderPaymentTerms = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ orderId, terms }: { orderId: number; terms: PaymentTermInput[] }) =>
+			api.saveOrderPaymentTerms(orderId, terms),
+		onSuccess: invalidate
+	});
+};
 
 export const useJobWorkAssignments = (params?: Params) =>
 	useQuery({
@@ -55,6 +81,12 @@ export const useJobWorkBills = (params?: Params) =>
 	useQuery({
 		queryKey: ['jobwork', 'bills', params ?? {}],
 		queryFn: () => api.bills(params)
+	});
+
+export const useJobWorkPayments = (params?: Params) =>
+	useQuery({
+		queryKey: ['jobwork', 'payments', params ?? {}],
+		queryFn: () => api.payments(params)
 	});
 
 export const useJobWorkIssueDetail = (id: number) =>
@@ -145,15 +177,7 @@ export const useApproveBill = () => {
 export const usePayBill = () => {
 	const invalidate = useInvalidate();
 	return useMutation({
-		mutationFn: ({
-			id,
-			payment_mode,
-			payment_reference
-		}: {
-			id: number;
-			payment_mode: string;
-			payment_reference: string;
-		}) => api.payBill(id, payment_mode, payment_reference),
+		mutationFn: ({ id, ...payload }: { id: number } & PayBillPayload) => api.payBill(id, payload),
 		onSuccess: invalidate
 	});
 };
@@ -162,6 +186,22 @@ export const useCancelBill = () => {
 	const invalidate = useInvalidate();
 	return useMutation({
 		mutationFn: ({ id, reason }: { id: number; reason: string }) => api.cancelBill(id, reason),
+		onSuccess: invalidate
+	});
+};
+
+export const useRecordPayment = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: (data: RecordPaymentPayload) => api.recordPayment(data),
+		onSuccess: invalidate
+	});
+};
+
+export const useCancelPayment = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ id, reason }: { id: number; reason: string }) => api.cancelPayment(id, reason),
 		onSuccess: invalidate
 	});
 };

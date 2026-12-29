@@ -376,8 +376,11 @@ export interface JobWorkSetupResult {
 
 /* ───────────────────────── Phases 3-7 Operational Types ───────────────────────── */
 export type AssignmentStatus = 'open' | 'partial' | 'received' | 'cancelled';
-export type BillStatus = 'draft' | 'approved' | 'paid' | 'cancelled';
+export type BillStatus = 'draft' | 'approved' | 'partially_paid' | 'paid' | 'cancelled';
 export type ZipEndType = 'none' | 'open_end' | 'close_end';
+export type PaymentType = 'advance' | 'installment' | 'final';
+export type PaymentStatus = 'posted' | 'cancelled';
+export type PaymentTermStatus = 'pending' | 'partial' | 'paid';
 
 export interface JobWorkAssignment {
 	id: number;
@@ -590,6 +593,23 @@ export interface JobWorkBillLine {
 	net: Decimal;
 }
 
+export interface JobWorkBillPaymentRef {
+	id: number;
+	payment_number: string;
+	payment_type: PaymentType;
+	payment_type_display: string;
+	term_label: string;
+	payment_date: string;
+	amount: Decimal;
+	tds_amount: Decimal;
+	total_settled: Decimal;
+	payment_mode: string;
+	payment_reference: string;
+	status: PaymentStatus;
+	remarks: string;
+	recorded_by_name: string | null;
+}
+
 export interface JobWorkBill {
 	id: number;
 	bill_number: string;
@@ -613,6 +633,8 @@ export interface JobWorkBill {
 	tds_percent: Decimal;
 	tds_amount: Decimal;
 	payable_amount: Decimal;
+	paid_amount: Decimal;
+	balance_amount: Decimal;
 	status: BillStatus;
 	status_display: string;
 	approved_by_name: string | null;
@@ -621,11 +643,125 @@ export interface JobWorkBill {
 	paid_at: string | null;
 	payment_mode: string;
 	payment_reference: string;
+	payments_count: number;
+	payments: JobWorkBillPaymentRef[];
 	cancel_reason: string;
 	remarks: string;
 	created_by_name: string | null;
 	created_at: string;
 	lines: JobWorkBillLine[];
+}
+
+export interface JobWorkPaymentTerm {
+	id: number;
+	job_order: number;
+	worker: number | null;
+	worker_name: string | null;
+	sequence: number;
+	term_label: string;
+	percentage: Decimal;
+	planned_amount: Decimal;
+	paid_amount: Decimal;
+	balance_amount: Decimal;
+	due_date: string | null;
+	status: PaymentTermStatus;
+	status_display: string;
+	notes: string;
+}
+
+export interface JobWorkPayment {
+	id: number;
+	payment_number: string;
+	job_order: number | null;
+	order_number: string | null;
+	bill: number | null;
+	bill_number: string | null;
+	payment_term: number | null;
+	worker: number | null;
+	worker_name: string | null;
+	worker_code: string | null;
+	payment_type: PaymentType;
+	payment_type_display: string;
+	term_label: string;
+	payment_date: string;
+	amount: Decimal;
+	tds_amount: Decimal;
+	total_settled: Decimal;
+	payment_mode: string;
+	payment_reference: string;
+	status: PaymentStatus;
+	status_display: string;
+	cancel_reason: string;
+	remarks: string;
+	recorded_by_name: string | null;
+	created_at: string;
+}
+
+export interface JobWorkOrderAccounts {
+	order_id: number;
+	order_number: string;
+	job_work_mode: JobWorkMode;
+	summary: {
+		estimated_value: number;
+		planned_terms_total: number;
+		billed_gross: number;
+		shortage_deductions: number;
+		gst_total: number;
+		tds_total: number;
+		total_billed_payable: number;
+		contract_total: number;
+		advance_paid: number;
+		bill_installments_paid: number;
+		total_paid: number;
+		balance_payable: number;
+		bill_balance_due: number;
+		payment_progress_pct: number;
+	};
+	terms: JobWorkPaymentTerm[];
+	bills: JobWorkBill[];
+	payments: JobWorkPayment[];
+}
+
+export interface JobWorkLedgerWorkerSummary {
+	worker_id: number;
+	worker_name: string;
+	worker_code: string;
+	phone: string;
+	total_billed: number;
+	bill_payments: number;
+	advance_paid: number;
+	total_paid: number;
+	outstanding_balance: number;
+	bills_count: number;
+	payments_count: number;
+}
+
+export interface JobWorkLedgerEntry {
+	id: string;
+	record_id: number;
+	entry_type: 'bill' | 'payment';
+	date: string;
+	ref_number: string;
+	worker_id: number | null;
+	worker_name: string;
+	order_number: string | null;
+	description: string;
+	payment_mode: string;
+	payment_reference: string;
+	credit: number;
+	debit: number;
+	running_balance: number;
+}
+
+export interface JobWorkLedgerResponse {
+	totals: {
+		total_billed: number;
+		total_paid: number;
+		advance_paid: number;
+		outstanding_balance: number;
+	};
+	workers: JobWorkLedgerWorkerSummary[];
+	entries: JobWorkLedgerEntry[];
 }
 
 export interface JobWorkDashboard {
