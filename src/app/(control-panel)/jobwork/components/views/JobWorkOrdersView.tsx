@@ -23,6 +23,7 @@ import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import { AllocateMembersDialog } from '../ui/AllocateMembersDialog';
 import { UpdateOrderStatusDialog } from '../ui/UpdateOrderStatusDialog';
 import { ForceOrderDialog } from '../forms/ForceOrderDialog';
+import MigrateOrderModeDialog from '../forms/MigrateOrderModeDialog';
 import { useJobWorkCompanyMembers, useJobWorkOrders } from '../../api/hooks/useJobWorkOrders';
 import { useJobWorkDashboard } from '../../api/hooks/useJobWorkOperations';
 import { useErrorMessage, useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
@@ -55,6 +56,7 @@ function JobWorkOrdersView() {
 	const [memberFilter, setMemberFilter] = useState('');
 	const [allocateTarget, setAllocateTarget] = useState<JobWorkOrder | null>(null);
 	const [statusTarget, setStatusTarget] = useState<JobWorkOrder | null>(null);
+	const [migrateTarget, setMigrateTarget] = useState<JobWorkOrder | null>(null);
 	const [forceOpen, setForceOpen] = useState(false);
 
 	const queryParams = useMemo(
@@ -267,18 +269,38 @@ function JobWorkOrdersView() {
 						<WarehouseStatusChip status={r.warehouse_status} />
 						<ManagerStatusChip status={r.manager_status} />
 					</Stack>
-					{r.status !== 'cancelled' && (r.my_allocation_roles?.length > 0 || isAdmin) && (
-						<Button
-							size="small"
-							variant="outlined"
-							color="primary"
-							onClick={() => setStatusTarget(r)}
-							startIcon={<FuseSvgIcon size={13}>lucide:refresh-cw</FuseSvgIcon>}
-							sx={{ textTransform: 'none', py: 0.15, px: 1, fontSize: 11.5, mt: 0.25 }}
-						>
-							Update Status
-						</Button>
-					)}
+					<Stack
+						direction="row"
+						spacing={0.5}
+						flexWrap="wrap"
+						useFlexGap
+						sx={{ mt: 0.25 }}
+					>
+						{r.status !== 'cancelled' && (r.my_allocation_roles?.length > 0 || isAdmin) && (
+							<Button
+								size="small"
+								variant="outlined"
+								color="primary"
+								onClick={() => setStatusTarget(r)}
+								startIcon={<FuseSvgIcon size={13}>lucide:refresh-cw</FuseSvgIcon>}
+								sx={{ textTransform: 'none', py: 0.15, px: 1, fontSize: 11.5 }}
+							>
+								Update Status
+							</Button>
+						)}
+						{(perms.editOrder || isAdmin) && r.status !== 'completed' && r.status !== 'cancelled' && (
+							<Button
+								size="small"
+								variant="outlined"
+								color={r.job_work_mode === 'internal' ? 'info' : 'success'}
+								onClick={() => setMigrateTarget(r)}
+								startIcon={<FuseSvgIcon size={13}>lucide:arrow-right-left</FuseSvgIcon>}
+								sx={{ textTransform: 'none', py: 0.15, px: 1, fontSize: 11.5 }}
+							>
+								{r.job_work_mode === 'internal' ? 'To External' : 'To Internal'}
+							</Button>
+						)}
+					</Stack>
 				</Stack>
 			)
 		}
@@ -287,7 +309,7 @@ function JobWorkOrdersView() {
 	return (
 		<PageShell
 			title="Job Work Orders"
-			subtitle="Customer order lines manufactured through external job work, stage by stage"
+			subtitle="External & Internal job work orders — switch or split-migrate between modes at any stage"
 			icon="lucide:clipboard-list"
 			actions={
 				<Stack
@@ -545,6 +567,17 @@ function JobWorkOrdersView() {
 				open={!!statusTarget}
 				order={statusTarget}
 				onClose={() => setStatusTarget(null)}
+			/>
+
+			<MigrateOrderModeDialog
+				open={!!migrateTarget}
+				order={migrateTarget}
+				onClose={() => setMigrateTarget(null)}
+				onMigrated={(res) => {
+					if (res.migration_type === 'split' && res.migrated_order) {
+						navigate(`/apps/jobwork/orders/${res.migrated_order.id}`);
+					}
+				}}
 			/>
 
 			<ForceOrderDialog

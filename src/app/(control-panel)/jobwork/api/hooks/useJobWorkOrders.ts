@@ -107,6 +107,15 @@ export const useUpdateOrderStatus = () => {
 	});
 };
 
+export const useMigrateJobWorkMode = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ id, data }: { id: number; data: Parameters<typeof api.migrateMode>[1] }) =>
+			api.migrateMode(id, data),
+		onSuccess: invalidate
+	});
+};
+
 export const useCancelJobWorkOrder = () => {
 	const invalidate = useInvalidate();
 	return useMutation({
