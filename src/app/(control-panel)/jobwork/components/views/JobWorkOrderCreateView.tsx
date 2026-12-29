@@ -27,9 +27,13 @@ import { StockStatusChip } from '../ui/StatusChips';
 import { fmtDate, fmtQty } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
 import SetupBanner from '../ui/SetupBanner';
+import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import CreateOrderDialog from '../forms/CreateOrderDialog';
+import { ForceOrderDialog } from '../forms/ForceOrderDialog';
 import { useSalesOrderOptions, useStockCheck } from '../../api/hooks/useJobWorkOrders';
-import { SalesOrderOption, StockCheckLine } from '../../api/types';
+import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
+import { JobWorkMode, SalesOrderOption, StockCheckLine } from '../../api/types';
+import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 
 type WarehouseOption = { id: number; name: string; code: string };
 
@@ -37,14 +41,19 @@ function JobWorkOrderCreateView() {
 	const navigate = useNavigate();
 	const [params] = useSearchParams();
 	const perms = useJobWorkPerms();
+	const { data: statusInfo } = useJobWorkStatus();
+	const isAdmin = !!statusInfo?.is_admin;
 
 	const { data: salesOrders = [], isLoading: loadingSO } = useSalesOrderOptions();
 	const { data: rawWarehouses = [], isLoading: loadingWh } = useWarehousesMinimal();
 	const warehouses = Array.isArray(rawWarehouses) ? (rawWarehouses as WarehouseOption[]) : [];
 
+	const initialMode: JobWorkMode = params.get('mode') === 'internal' ? 'internal' : 'external';
+	const [workMode, setWorkMode] = useState<JobWorkMode>(initialMode);
 	const [soId, setSoId] = useState<number | null>(params.get('salesOrder') ? Number(params.get('salesOrder')) : null);
 	const [selectedWh, setSelectedWh] = useState<WarehouseOption[]>([]);
 	const [line, setLine] = useState<StockCheckLine | null>(null);
+	const [forceOpen, setForceOpen] = useState(false);
 
 	// The warehouse filter is sent with the request; empty = all warehouses.
 	const {
@@ -63,21 +72,38 @@ function JobWorkOrderCreateView() {
 	return (
 		<PageShell
 			title="New Job Work Order"
-			subtitle="Step 1: Pick an approved Sales Order → Step 2: Check stock & click Create Job Work"
+			subtitle="Step 1: Choose External or Internal Job Work → Step 2: Pick an approved Sales Order → Step 3: Create Job Work"
 			icon="lucide:clipboard-plus"
 			actions={
-				<Button
-					variant="outlined"
-					color="inherit"
-					component={Link}
-					to="/apps/jobwork/orders"
-					sx={{ textTransform: 'none' }}
-				>
-					Back to job work orders
-				</Button>
+				<Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+					{isAdmin && (
+						<Button
+							variant="contained"
+							color="warning"
+							onClick={() => setForceOpen(true)}
+							startIcon={<FuseSvgIcon size={15}>lucide:shield-alert</FuseSvgIcon>}
+							sx={{ textTransform: 'none', fontWeight: 700 }}
+						>
+							Product Not Available? Force Place Order
+						</Button>
+					)}
+					<Button
+						variant="outlined"
+						color="inherit"
+						component={Link}
+						to={`/apps/jobwork/orders?mode=${workMode}`}
+						sx={{ textTransform: 'none' }}
+					>
+						Back to job work orders
+					</Button>
+				</Box>
 			}
 		>
 			<SetupBanner />
+			<JobWorkModeSelector
+				value={workMode}
+				onChange={(next) => setWorkMode((next || 'external') as JobWorkMode)}
+			/>
 			<Paper
 				variant="outlined"
 				sx={{ p: 2, borderRadius: 3 }}
@@ -310,20 +336,23 @@ function JobWorkOrderCreateView() {
 													Stock is enough – you can deliver directly
 												</Typography>
 											)}
-											{perms.createOrder &&
-												check.can_create_job_work &&
+											{(perms.createOrder || isAdmin) &&
+												(check.can_create_job_work || isAdmin) &&
 												l.stock_status !== 'fully_planned' && (
 													<Button
 														size="small"
+														color={!check.can_create_job_work ? 'warning' : 'primary'}
 														variant={
 															l.stock_status === 'in_stock' ? 'outlined' : 'contained'
 														}
 														onClick={() => setLine(l)}
 														sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
 													>
-														{l.stock_status === 'in_stock'
-															? 'Job work anyway'
-															: 'Create job work'}
+														{!check.can_create_job_work
+															? 'Force create job work'
+															: l.stock_status === 'in_stock'
+																? 'Job work anyway'
+																: 'Create job work'}
 													</Button>
 												)}
 										</TableCell>
@@ -337,11 +366,22 @@ function JobWorkOrderCreateView() {
 
 			<CreateOrderDialog
 				open={!!line}
+				defaultMode={workMode}
 				salesOrder={check ?? null}
 				line={line}
 				onClose={() => setLine(null)}
 				onCreated={(order) => {
 					setLine(null);
+					navigate(`/apps/jobwork/orders/${order.id}`);
+				}}
+			/>
+
+			<ForceOrderDialog
+				open={forceOpen}
+				defaultMode={workMode}
+				onClose={() => setForceOpen(false)}
+				onCreated={(order) => {
+					setForceOpen(false);
 					navigate(`/apps/jobwork/orders/${order.id}`);
 				}}
 			/>

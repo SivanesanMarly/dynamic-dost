@@ -22,6 +22,8 @@ import FormDialog from '../ui/FormDialog';
 import { fmtQty } from '../ui/format';
 import { getTodayIso } from '../ui/DateRangeFilterBar';
 import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
+import { useDepartmentsMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
+import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import { useCreateJobWorkOrder, useJobWorkCompanyMembers } from '../../api/hooks/useJobWorkOrders';
 import { useJobWorkCategories } from '../../api/hooks/useJobWork';
 import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
@@ -29,11 +31,14 @@ import { getErrorMessage } from '../../api/services/jobworkApi';
 import {
 	DeliveryMode,
 	JobWorkCompanyMember,
+	JobWorkMode,
 	JobWorkOrder,
 	SkipReasonType,
 	StockCheckLine,
 	StockCheckResult
 } from '../../api/types';
+
+type DeptOption = { id: number; name: string; code?: string };
 
 type Row = {
 	category: number;
@@ -49,26 +54,37 @@ type Row = {
 
 type Props = {
 	open: boolean;
+	defaultMode?: JobWorkMode;
 	salesOrder: StockCheckResult | null;
 	line: StockCheckLine | null;
 	onClose: () => void;
 	onCreated: (order: JobWorkOrder) => void;
 };
 
-function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props) {
+function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, onClose, onCreated }: Props) {
 	const { data: categories = [] } = useJobWorkCategories();
 	const { data: uoms = [], isLoading: uomsLoading } = useUoms();
+	const { data: rawDepartments = [], isLoading: departmentsLoading } = useDepartmentsMinimal();
+	const departments = useMemo(
+		() => (Array.isArray(rawDepartments) ? (rawDepartments as DeptOption[]) : []),
+		[rawDepartments]
+	);
 	const { data: status } = useJobWorkStatus();
 	const isAdmin = !!status?.is_admin;
 	const { data: members = [], isLoading: membersLoading } = useJobWorkCompanyMembers(open && isAdmin);
 	const { mutateAsync, isPending } = useCreateJobWorkOrder();
 
+	const [jobWorkMode, setJobWorkMode] = useState<JobWorkMode>(defaultMode);
+	const [departmentId, setDepartmentId] = useState<number | null>(null);
 	const [fromStock, setFromStock] = useState('0');
 	const [forJob, setForJob] = useState('0');
 	const [mode, setMode] = useState<DeliveryMode>('partial');
 	const [orderDate, setOrderDate] = useState(getTodayIso());
 	const [dueDate, setDueDate] = useState('');
-	const [selectedMembers, setSelectedMembers] = useState<JobWorkCompanyMember[]>([]);
+	const [warehouseMembers, setWarehouseMembers] = useState<JobWorkCompanyMember[]>([]);
+	const [managerMembers, setManagerMembers] = useState<JobWorkCompanyMember[]>([]);
+	const [forceOrder, setForceOrder] = useState(false);
+	const [forceReason, setForceReason] = useState('');
 	const [remarks, setRemarks] = useState('');
 	const [rows, setRows] = useState<Row[]>([]);
 	const initKeyRef = useRef<string | null>(null);
@@ -90,12 +106,17 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 			const job = Number(line.suggested_job_work_qty) || Number(line.remaining_qty);
 			const stock = Number(line.remaining_qty) - job;
 			const today = getTodayIso();
+			setJobWorkMode(defaultMode);
+			setDepartmentId(null);
 			setFromStock(String(stock > 0 ? stock : 0));
 			setForJob(String(job));
 			setMode(stock > 0 ? 'partial' : 'full');
 			setOrderDate(today);
 			setDueDate(salesOrder?.delivery_date ?? '');
-			setSelectedMembers([]);
+			setWarehouseMembers([]);
+			setManagerMembers([]);
+			setForceOrder(Boolean(isAdmin && salesOrder && !salesOrder.can_create_job_work));
+			setForceReason('');
 			setRemarks('');
 			setRows(
 				activeCategories.map((c) => ({
@@ -113,7 +134,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 			initKeyRef.current = key;
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [open, lineItemId]);
+	}, [open, lineItemId, defaultMode]);
 
 	// Populate stage rows once if categories finish loading after the dialog opens
 	useEffect(() => {
@@ -149,7 +170,7 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 			return;
 		}
 
-		if (total > remaining) {
+		if (total > remaining && !(isAdmin && forceOrder)) {
 			enqueueSnackbar(`Stock part + job work part is more than the remaining ${fmtQty(remaining)}`, {
 				variant: 'warning'
 			});
@@ -170,14 +191,25 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 
 		try {
 			const order = await mutateAsync({
+				job_work_mode: jobWorkMode,
+				department: jobWorkMode === 'internal' ? departmentId : null,
 				sales_order_item: line.sales_order_item,
 				qty_from_stock: fromStock || 0,
 				qty_for_job_work: forJob,
 				delivery_mode: mode,
 				order_date: orderDate || getTodayIso(),
 				due_date: dueDate || null,
-				...(isAdmin && selectedMembers.length > 0
-					? { assigned_members: selectedMembers.map((m) => m.id) }
+				...(isAdmin && (warehouseMembers.length > 0 || managerMembers.length > 0)
+					? {
+							warehouse_members: warehouseMembers.map((m) => m.id),
+							manager_members: managerMembers.map((m) => m.id)
+						}
+					: {}),
+				...(isAdmin && forceOrder
+					? {
+							force_order: true,
+							force_reason: forceReason.trim() || 'Admin force override'
+						}
 					: {}),
 				remarks,
 				stages: rows.map((r) => ({
@@ -191,7 +223,12 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 					skip_reason: r.skip ? r.skipReason : ''
 				}))
 			});
-			enqueueSnackbar(`Job work order ${order.order_number} created`, { variant: 'success' });
+			enqueueSnackbar(
+				forceOrder
+					? `Force Job work order ${order.order_number} placed`
+					: `${jobWorkMode === 'internal' ? 'Internal' : 'External'} job work order ${order.order_number} created`,
+				{ variant: 'success' }
+			);
 			onCreated(order);
 		} catch (e) {
 			enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
@@ -200,7 +237,8 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 
 	const canSubmit =
 		Number(forJob) > 0 &&
-		total <= remaining &&
+		(total <= remaining || (isAdmin && forceOrder)) &&
+		(!forceOrder || forceReason.trim().length > 0) &&
 		rows.length > 0 &&
 		rows.some((r) => !r.skip) &&
 		!rows.some((r) => r.skip && r.skipType === 'other' && !r.skipReason.trim());
@@ -208,14 +246,42 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 	return (
 		<FormDialog
 			open={open}
-			title={`Create job work – ${line.product_name}`}
-			submitLabel="Create job work order"
+			title={`Create ${jobWorkMode === 'internal' ? 'Internal' : 'External'} Job Work – ${line.product_name}`}
+			submitLabel={`Create ${jobWorkMode === 'internal' ? 'Internal' : 'External'} Job Work`}
 			saving={isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
 			maxWidth="lg"
 		>
+			<JobWorkModeSelector
+				compact
+				value={jobWorkMode}
+				onChange={(next) => {
+					if (next === 'external' || next === 'internal') setJobWorkMode(next);
+				}}
+			/>
+
+			{jobWorkMode === 'internal' && (
+				<Autocomplete
+					options={departments}
+					loading={departmentsLoading}
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+					getOptionLabel={(o) => (o.code ? `${o.code} · ${o.name}` : o.name)}
+					isOptionEqualToValue={(a, b) => a.id === b.id}
+					value={departments.find((d) => d.id === departmentId) ?? null}
+					onChange={(_, v) => setDepartmentId(v?.id ?? null)}
+					renderInput={(p) => (
+						<TextField
+							{...p}
+							size="small"
+							label="Internal Department / Floor (Optional)"
+							placeholder="Choose in-house department..."
+						/>
+					)}
+				/>
+			)}
+
 			<Alert
 				severity="info"
 				sx={{ alignItems: 'center' }}
@@ -260,44 +326,120 @@ function CreateOrderDialog({ open, salesOrder, line, onClose, onCreated }: Props
 					slotProps={{ inputLabel: { shrink: true } }}
 				/>
 			</div>
-			{total > remaining && (
+			{total > remaining && !(isAdmin && forceOrder) && (
 				<Alert severity="error">
 					Total {fmtQty(total)} is more than the remaining {fmtQty(remaining)}.
 				</Alert>
 			)}
 
 			{isAdmin && (
-				<Autocomplete
-					multiple
-					loading={membersLoading}
-					noOptionsText="No team members found"
-					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-					options={members}
-					value={selectedMembers}
-					onChange={(_, val) => setSelectedMembers(val)}
-					getOptionLabel={(o) => `${o.name} (@${o.username})`}
-					isOptionEqualToValue={(a, b) => a.id === b.id}
-					renderInput={(params) => (
+				<Box
+					sx={{
+						p: 1.5,
+						borderRadius: 2,
+						border: '1px solid',
+						borderColor: forceOrder ? 'warning.main' : 'divider',
+						bgcolor: forceOrder ? 'rgba(245, 158, 11, 0.06)' : 'transparent'
+					}}
+				>
+					<FormControlLabel
+						control={
+							<Checkbox
+								size="small"
+								color="warning"
+								checked={forceOrder}
+								onChange={(e) => setForceOrder(e.target.checked)}
+							/>
+						}
+						label={
+							<Typography
+								variant="body2"
+								sx={{ fontWeight: 700 }}
+							>
+								Admin Force Place Order (bypass stock / sales order availability check)
+							</Typography>
+						}
+					/>
+					{forceOrder && (
 						<TextField
-							{...params}
-							label="Allocate to Team Members (Optional)"
-							placeholder="Choose members who should see & handle this job work..."
-							helperText="Only allocated members and admins will see this job work order."
+							size="small"
+							fullWidth
+							required
+							sx={{ mt: 1 }}
+							label="Force Order Reason"
+							placeholder="e.g. Stock not available — urgent client commitment, procure in parallel"
+							value={forceReason}
+							onChange={(e) => setForceReason(e.target.value)}
 						/>
 					)}
-					renderTags={(val, getTagProps) =>
-						val.map((o, i) => (
-							<Chip
-								{...getTagProps({ index: i })}
-								key={o.id}
-								size="small"
-								color="primary"
-								variant="outlined"
-								label={o.name}
+				</Box>
+			)}
+
+			{isAdmin && (
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<Autocomplete
+						multiple
+						loading={membersLoading}
+						noOptionsText="No company users found"
+						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+						options={members}
+						value={warehouseMembers}
+						onChange={(_, val) => setWarehouseMembers(val)}
+						getOptionLabel={(o) => `${o.name} (@${o.username})`}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						renderInput={(params) => (
+							<TextField
+								{...params}
+								label="Allocate to Warehouse Team (Optional)"
+								placeholder="Select warehouse staff..."
+								helperText="Shows on their individual login to update Warehouse Status & dispatch."
 							/>
-						))
-					}
-				/>
+						)}
+						renderTags={(val, getTagProps) =>
+							val.map((o, i) => (
+								<Chip
+									{...getTagProps({ index: i })}
+									key={o.id}
+									size="small"
+									color="warning"
+									variant="outlined"
+									label={`WH · ${o.name}`}
+								/>
+							))
+						}
+					/>
+					<Autocomplete
+						multiple
+						loading={membersLoading}
+						noOptionsText="No company users found"
+						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+						options={members}
+						value={managerMembers}
+						onChange={(_, val) => setManagerMembers(val)}
+						getOptionLabel={(o) => `${o.name} (@${o.username})`}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						renderInput={(params) => (
+							<TextField
+								{...params}
+								label="Allocate to Managers (Optional)"
+								placeholder="Select managers..."
+								helperText="Shows on their individual login to update Manager Status & stages."
+							/>
+						)}
+						renderTags={(val, getTagProps) =>
+							val.map((o, i) => (
+								<Chip
+									{...getTagProps({ index: i })}
+									key={o.id}
+									size="small"
+									color="primary"
+									variant="outlined"
+									label={`Mgr · ${o.name}`}
+								/>
+							))
+						}
+					/>
+				</div>
 			)}
 
 			{Number(fromStock) > 0 && (

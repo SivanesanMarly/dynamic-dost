@@ -34,7 +34,9 @@ import {
 import { useJobWorkDashboard } from '../../api/hooks/useJobWorkOperations';
 import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import { DateRangeFilterBar, DateRangeValue } from '../ui/DateRangeFilterBar';
+import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import SetupBanner from '../ui/SetupBanner';
+import type { JobWorkMode } from '../../api/types';
 
 const num = (v?: string | number | null) => Number(v ?? 0) || 0;
 const inr = (v?: string | number | null) =>
@@ -52,12 +54,14 @@ function shortDate(iso: string): string {
 
 export default function JobWorkOverviewView() {
 	const [dateRange, setDateRange] = useState<DateRangeValue>({ date_from: '', date_to: '' });
+	const [workMode, setWorkMode] = useState<JobWorkMode | ''>('');
 	const [trendMetric, setTrendMetric] = useState<'good_qty' | 'orders'>('good_qty');
 
 	const { data: status } = useJobWorkStatus();
 	const { data: dash, isLoading } = useJobWorkDashboard({
 		date_from: dateRange.date_from || undefined,
-		date_to: dateRange.date_to || undefined
+		date_to: dateRange.date_to || undefined,
+		job_work_mode: workMode || undefined
 	});
 
 	const orderSlices: Datum[] = useMemo(() => {
@@ -132,12 +136,12 @@ export default function JobWorkOverviewView() {
 		<PageShell
 			icon="lucide:bar-chart-3"
 			title="Job Work Overview & Analytics"
-			subtitle="Visual pulse of your orders, 4-stage production pipeline, quality yield, billing, and team allocations."
+			subtitle="Choose External Job Work or Internal Job Work below to view orders, stages, yield, and allocations."
 			actions={
 				<Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
 					<Button
 						component={Link}
-						to="/apps/jobwork/orders"
+						to={workMode ? `/apps/jobwork/orders?mode=${workMode}` : '/apps/jobwork/orders'}
 						variant="outlined"
 						size="small"
 						startIcon={<FuseSvgIcon size={16}>lucide:clipboard-list</FuseSvgIcon>}
@@ -156,7 +160,7 @@ export default function JobWorkOverviewView() {
 					{(status?.is_admin || status?.access?.['jobwork.order.create']) && (
 						<Button
 							component={Link}
-							to="/apps/jobwork/orders/new"
+							to={workMode ? `/apps/jobwork/orders/new?mode=${workMode}` : '/apps/jobwork/orders/new'}
 							variant="contained"
 							size="small"
 							startIcon={<FuseSvgIcon size={16}>lucide:plus</FuseSvgIcon>}
@@ -169,6 +173,16 @@ export default function JobWorkOverviewView() {
 		>
 			<Stack spacing={2.5}>
 				<SetupBanner />
+
+				<JobWorkModeSelector
+					value={workMode}
+					onChange={setWorkMode}
+					allowAll
+					showQuickLinks
+					canCreate={Boolean(status?.is_admin || status?.access?.['jobwork.order.create'])}
+					externalCount={dash?.orders.external ?? 0}
+					internalCount={dash?.orders.internal ?? 0}
+				/>
 
 				{dash && dash.is_admin_scope === false && (
 					<Alert severity="info" icon={<FuseSvgIcon size={18}>lucide:user-check</FuseSvgIcon>}>

@@ -69,7 +69,40 @@ export const useUpdateJobWorkOrder = () => {
 export const useAllocateOrderMembers = () => {
 	const invalidate = useInvalidate();
 	return useMutation({
-		mutationFn: ({ id, memberIds }: { id: number; memberIds: number[] }) => api.allocateMembers(id, memberIds),
+		mutationFn: ({
+			id,
+			memberIds,
+			warehouseMemberIds,
+			managerMemberIds
+		}: {
+			id: number;
+			memberIds?: number[];
+			warehouseMemberIds?: number[];
+			managerMemberIds?: number[];
+		}) =>
+			api.allocateMembers(id, {
+				member_ids: memberIds,
+				warehouse_member_ids: warehouseMemberIds,
+				manager_member_ids: managerMemberIds
+			}),
+		onSuccess: invalidate
+	});
+};
+
+export const useUpdateOrderStatus = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({
+			id,
+			scope,
+			status,
+			note
+		}: {
+			id: number;
+			scope?: 'warehouse' | 'manager';
+			status: string;
+			note?: string;
+		}) => api.updateStatus(id, { scope, status, note }),
 		onSuccess: invalidate
 	});
 };

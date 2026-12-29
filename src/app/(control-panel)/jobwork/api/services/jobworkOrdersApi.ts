@@ -19,6 +19,7 @@ export interface JobWorkOrderListParams {
 	due_to?: string;
 	assigned_member?: number | string;
 	status?: string;
+	job_work_mode?: 'external' | 'internal' | '';
 }
 
 export const jobworkOrdersApi = {
@@ -30,6 +31,7 @@ export const jobworkOrdersApi = {
 		if (params?.due_to) searchParams.due_to = params.due_to;
 		if (params?.assigned_member) searchParams.assigned_member = String(params.assigned_member);
 		if (params?.status) searchParams.status = params.status;
+		if (params?.job_work_mode) searchParams.job_work_mode = params.job_work_mode;
 		const res = await api.get(ORDERS, { searchParams }).json<{ results: JobWorkOrder[] }>();
 		return res.results;
 	},
@@ -39,9 +41,17 @@ export const jobworkOrdersApi = {
 	/** Super admin / company admin: list active company users eligible for job work allocation. */
 	companyMembers: (): Promise<JobWorkCompanyMember[]> => api.get('jobwork/members/').json(),
 
-	/** Super admin / company admin: allocate a Job Work Order to specific team members. */
-	allocateMembers: (id: number, member_ids: number[]): Promise<JobWorkOrder> =>
-		api.post(`${ORDERS}${id}/allocate-members/`, { json: { member_ids } }).json(),
+	/** Super admin / company admin: allocate a Job Work Order to Warehouse & Manager team members. */
+	allocateMembers: (
+		id: number,
+		payload: { member_ids?: number[]; warehouse_member_ids?: number[]; manager_member_ids?: number[] }
+	): Promise<JobWorkOrder> => api.post(`${ORDERS}${id}/allocate-members/`, { json: payload }).json(),
+
+	/** Allocated Warehouse / Manager / Admin: update Warehouse Status or Manager Status directly. */
+	updateStatus: (
+		id: number,
+		payload: { scope?: 'warehouse' | 'manager'; status: string; note?: string }
+	): Promise<JobWorkOrder> => api.post(`${ORDERS}${id}/update-status/`, { json: payload }).json(),
 
 	/** Request -> response: send the sales order (and optionally warehouses), get stock of every line. */
 	stockCheck: (salesOrderId: number, warehouseIds: number[] = []): Promise<StockCheckResult> => {

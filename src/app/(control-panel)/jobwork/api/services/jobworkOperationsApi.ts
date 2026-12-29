@@ -48,6 +48,8 @@ export interface CreateIssuePayload {
 	driver_name?: string;
 	delivery_challan?: number | null;
 	remarks?: string;
+	force_issue?: boolean;
+	force_reason?: string;
 	lines: {
 		product: number;
 		uom: number;
