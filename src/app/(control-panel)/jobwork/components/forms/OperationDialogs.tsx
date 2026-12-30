@@ -58,7 +58,22 @@ import type {
 	ZipEndType
 } from '../../api/types';
 
-type WhOpt = { id: number; name: string; code: string };
+type WhOpt = {
+	id: number;
+	name: string;
+	code: string;
+	warehouse_type?: 'internal' | 'external' | 'both';
+};
+
+const formatWhOption = (o: WhOpt) => {
+	const tag =
+		o.warehouse_type === 'internal'
+			? 'Internal'
+			: o.warehouse_type === 'external'
+				? 'External'
+				: 'General';
+	return `${o.code} · ${o.name} [${tag}]`;
+};
 const todayStr = () => new Date().toISOString().split('T')[0];
 
 const fail = async (e: unknown) => enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
@@ -720,12 +735,13 @@ export function IssueMaterialDialog({
 	jobSheet?: JobWorkJobSheet | null;
 	onClose: () => void;
 }) {
+	const assignmentMode = assignment?.job_work_mode === 'internal' ? 'internal' : assignment?.job_work_mode === 'external' ? 'external' : undefined;
 	const {
 		data: rawWarehouses = [],
 		isLoading: warehousesLoading,
 		isError: warehousesError,
 		refetch: refetchWarehouses
-	} = useWarehousesMinimal();
+	} = useWarehousesMinimal(assignmentMode);
 	const { data: rawProducts = [], isLoading: productsLoading, refetch: refetchProducts } = useProducts();
 	const { data: rawUoms = [], isLoading: uomsLoading, refetch: refetchUoms } = useUoms();
 	const { data: dcPage, isLoading: dcLoading } = useJobWorkDCPage({});
@@ -762,8 +778,30 @@ export function IssueMaterialDialog({
 	const [lines, setLines] = useState<IssueLineForm[]>([{ ...EMPTY_ISSUE_LINE }]);
 	const [formError, setFormError] = useState<string | null>(null);
 
-	const pickDefaultWarehouse = (list: WhOpt[]) =>
-		list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ?? list[0]?.id ?? null;
+	const pickDefaultWarehouse = (list: WhOpt[]) => {
+		if (assignment?.order_warehouse && list.some((w) => w.id === assignment.order_warehouse)) {
+			return assignment.order_warehouse;
+		}
+		if (assignmentMode === 'internal') {
+			return (
+				list.find((w) => w.code?.toUpperCase() === 'INT-RAW')?.id ??
+				list.find((w) => w.warehouse_type === 'internal')?.id ??
+				list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ??
+				list[0]?.id ??
+				null
+			);
+		}
+		if (assignmentMode === 'external') {
+			return (
+				list.find((w) => w.code?.toUpperCase() === 'EXT-HUB')?.id ??
+				list.find((w) => w.warehouse_type === 'external')?.id ??
+				list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ??
+				list[0]?.id ??
+				null
+			);
+		}
+		return list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ?? list[0]?.id ?? null;
+	};
 
 	const {
 		data: rawWhStock = [],
@@ -1152,7 +1190,7 @@ export function IssueMaterialDialog({
 					noOptionsText={
 						warehousesError ? 'Could not load warehouses' : 'No active warehouses found'
 					}
-					getOptionLabel={(o) => `${o.code} · ${o.name}`}
+					getOptionLabel={formatWhOption}
 					isOptionEqualToValue={(a, b) => a.id === b.id}
 					value={selectedWarehouseObj}
 					onChange={(_, v) => {
@@ -1162,7 +1200,13 @@ export function IssueMaterialDialog({
 					renderInput={(p) => (
 						<TextField
 							{...p}
-							label="Source Warehouse *"
+							label={
+								assignmentMode === 'internal'
+									? 'Source Internal Warehouse *'
+									: assignmentMode === 'external'
+										? 'Source External Warehouse *'
+										: 'Source Warehouse *'
+							}
 							placeholder="Choose warehouse..."
 						/>
 					)}
@@ -1629,12 +1673,18 @@ export function ReceiveMaterialDialog({
 	assignment: JobWorkAssignment | null;
 	onClose: () => void;
 }) {
+	const assignmentMode =
+		assignment?.job_work_mode === 'internal'
+			? 'internal'
+			: assignment?.job_work_mode === 'external'
+				? 'external'
+				: undefined;
 	const {
 		data: rawWarehouses = [],
 		isLoading: warehousesLoading,
 		isError: warehousesError,
 		refetch: refetchWarehouses
-	} = useWarehousesMinimal();
+	} = useWarehousesMinimal(assignmentMode);
 	const { data: rawProducts = [], isLoading: productsLoading, refetch: refetchProducts } = useProducts();
 	const { data: rawUoms = [], isLoading: uomsLoading, refetch: refetchUoms } = useUoms();
 	const create = useCreateReceipt();
@@ -1665,11 +1715,38 @@ export function ReceiveMaterialDialog({
 
 	const assignmentId = assignment?.id ?? null;
 
-	const pickDefaultReceiveWarehouse = (list: WhOpt[]) =>
-		list.find((w) => w.code?.toUpperCase() === 'WIP')?.id ??
-		list.find((w) => w.code?.toUpperCase() === 'FG')?.id ??
-		list[0]?.id ??
-		null;
+	const pickDefaultReceiveWarehouse = (list: WhOpt[]) => {
+		if (assignmentMode === 'internal') {
+			return (
+				list.find((w) => w.code?.toUpperCase() === 'INT-WIP')?.id ??
+				list.find((w) => w.code?.toUpperCase() === 'INT-FG')?.id ??
+				(assignment?.order_warehouse && list.some((w) => w.id === assignment.order_warehouse)
+					? assignment.order_warehouse
+					: null) ??
+				list.find((w) => w.warehouse_type === 'internal')?.id ??
+				list[0]?.id ??
+				null
+			);
+		}
+		if (assignmentMode === 'external') {
+			return (
+				list.find((w) => w.code?.toUpperCase() === 'EXT-RET')?.id ??
+				list.find((w) => w.code?.toUpperCase() === 'WIP')?.id ??
+				(assignment?.order_warehouse && list.some((w) => w.id === assignment.order_warehouse)
+					? assignment.order_warehouse
+					: null) ??
+				list.find((w) => w.warehouse_type === 'external')?.id ??
+				list[0]?.id ??
+				null
+			);
+		}
+		return (
+			list.find((w) => w.code?.toUpperCase() === 'WIP')?.id ??
+			list.find((w) => w.code?.toUpperCase() === 'FG')?.id ??
+			list[0]?.id ??
+			null
+		);
+	};
 
 	useEffect(() => {
 		if (open && assignment) {
@@ -1759,14 +1836,20 @@ export function ReceiveMaterialDialog({
 					noOptionsText={
 						warehousesError ? 'Could not load warehouses' : 'No active warehouses found'
 					}
-					getOptionLabel={(o) => `${o.code} · ${o.name}`}
+					getOptionLabel={formatWhOption}
 					isOptionEqualToValue={(a, b) => a.id === b.id}
 					value={warehouses.find((wh) => wh.id === warehouseId) ?? null}
 					onChange={(_, v) => setWarehouseId(v?.id ?? null)}
 					renderInput={(p) => (
 						<TextField
 							{...p}
-							label="Receiving Warehouse *"
+							label={
+								assignmentMode === 'internal'
+									? 'Receiving Internal Warehouse *'
+									: assignmentMode === 'external'
+										? 'Receiving External Warehouse *'
+										: 'Receiving Warehouse *'
+							}
 							placeholder="Choose warehouse..."
 						/>
 					)}

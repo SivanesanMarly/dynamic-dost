@@ -35,7 +35,19 @@ import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import { JobWorkMode, SalesOrderOption, StockCheckLine } from '../../api/types';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 
-type WarehouseOption = { id: number; name: string; code: string };
+type WarehouseOption = {
+	id: number;
+	name: string;
+	code: string;
+	warehouse_type?: 'internal' | 'external' | 'both';
+	warehouse_type_display?: string;
+};
+
+function whTypeTag(t?: string) {
+	if (t === 'internal') return 'Internal';
+	if (t === 'external') return 'External';
+	return 'General';
+}
 
 function JobWorkOrderCreateView() {
 	const navigate = useNavigate();
@@ -44,18 +56,18 @@ function JobWorkOrderCreateView() {
 	const { data: statusInfo } = useJobWorkStatus();
 	const isAdmin = !!statusInfo?.is_admin;
 
-	const { data: salesOrders = [], isLoading: loadingSO } = useSalesOrderOptions();
-	const { data: rawWarehouses = [], isLoading: loadingWh } = useWarehousesMinimal();
-	const warehouses = Array.isArray(rawWarehouses) ? (rawWarehouses as WarehouseOption[]) : [];
-
 	const initialMode: JobWorkMode = params.get('mode') === 'internal' ? 'internal' : 'external';
 	const [workMode, setWorkMode] = useState<JobWorkMode>(initialMode);
+	const { data: salesOrders = [], isLoading: loadingSO } = useSalesOrderOptions();
+	const { data: rawWarehouses = [], isLoading: loadingWh } = useWarehousesMinimal(workMode);
+	const warehouses = Array.isArray(rawWarehouses) ? (rawWarehouses as WarehouseOption[]) : [];
+
 	const [soId, setSoId] = useState<number | null>(params.get('salesOrder') ? Number(params.get('salesOrder')) : null);
 	const [selectedWh, setSelectedWh] = useState<WarehouseOption[]>([]);
 	const [line, setLine] = useState<StockCheckLine | null>(null);
 	const [forceOpen, setForceOpen] = useState(false);
 
-	// The warehouse filter is sent with the request; empty = all warehouses.
+	// The warehouse filter is sent with the request; empty = all matching warehouses for selected mode.
 	const {
 		data: check,
 		isFetching,
@@ -66,6 +78,13 @@ function JobWorkOrderCreateView() {
 	);
 
 	useEffect(() => setLine(null), [soId]);
+
+	// Whenever user switches External <-> Internal, drop any selected warehouse that doesn't belong to the new mode
+	useEffect(() => {
+		setSelectedWh((prev) =>
+			prev.filter((w) => !w.warehouse_type || w.warehouse_type === workMode || w.warehouse_type === 'both')
+		);
+	}, [workMode]);
 
 	const soValue: SalesOrderOption | null = salesOrders.find((s) => s.id === soId) ?? null;
 
@@ -112,7 +131,7 @@ function JobWorkOrderCreateView() {
 					variant="subtitle2"
 					sx={{ fontWeight: 700, mb: 1.5 }}
 				>
-					Step 1 — Select Approved Sales Order & Warehouses
+					Step 1 — Select Approved Sales Order & {workMode === 'internal' ? 'Internal' : 'External'} Warehouses
 				</Typography>
 				<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 					<Autocomplete
@@ -138,8 +157,8 @@ function JobWorkOrderCreateView() {
 						multiple
 						options={warehouses}
 						loading={loadingWh}
-						noOptionsText="No active warehouses found"
-						getOptionLabel={(o) => `${o.code} · ${o.name}`}
+						noOptionsText={`No active ${workMode} warehouses found`}
+						getOptionLabel={(o) => `${o.code} · ${o.name} [${whTypeTag(o.warehouse_type)}]`}
 						isOptionEqualToValue={(a, b) => a.id === b.id}
 						value={selectedWh}
 						onChange={(_, v) => setSelectedWh(v)}
@@ -150,7 +169,8 @@ function JobWorkOrderCreateView() {
 									<Chip
 										key={key}
 										size="small"
-										label={option.code}
+										color={option.warehouse_type === 'internal' ? 'info' : option.warehouse_type === 'external' ? 'warning' : 'default'}
+										label={`${option.code} (${whTypeTag(option.warehouse_type)})`}
 										{...tagProps}
 									/>
 								);
@@ -159,9 +179,13 @@ function JobWorkOrderCreateView() {
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label="Warehouses (optional filter)"
-								placeholder={selectedWh.length ? '' : 'All warehouses'}
-								helperText="Leave empty to check stock across all warehouses, or pick specific warehouses."
+								label={`${workMode === 'internal' ? 'Internal' : 'External'} Warehouses (optional filter)`}
+								placeholder={
+									selectedWh.length
+										? ''
+										: `All ${workMode === 'internal' ? 'Internal & General' : 'External & General'} warehouses`
+								}
+								helperText={`Showing ${workMode === 'internal' ? 'Internal (In-House)' : 'External (Job Work)'} + General warehouses. Switch mode above to flip warehouses.`}
 							/>
 						)}
 					/>

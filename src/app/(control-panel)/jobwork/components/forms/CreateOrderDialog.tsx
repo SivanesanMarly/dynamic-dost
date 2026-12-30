@@ -22,7 +22,7 @@ import FormDialog from '../ui/FormDialog';
 import { fmtQty } from '../ui/format';
 import { getTodayIso } from '../ui/DateRangeFilterBar';
 import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
-import { useDepartmentsMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
+import { useDepartmentsMinimal, useWarehousesMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
 import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import { useCreateJobWorkOrder, useJobWorkCompanyMembers } from '../../api/hooks/useJobWorkOrders';
 import { useJobWorkCategories } from '../../api/hooks/useJobWork';
@@ -39,6 +39,12 @@ import {
 } from '../../api/types';
 
 type DeptOption = { id: number; name: string; code?: string };
+type WhOption = {
+	id: number;
+	name: string;
+	code: string;
+	warehouse_type?: 'internal' | 'external' | 'both';
+};
 
 type Row = {
 	category: number;
@@ -64,6 +70,14 @@ type Props = {
 function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, onClose, onCreated }: Props) {
 	const { data: categories = [] } = useJobWorkCategories();
 	const { data: uoms = [], isLoading: uomsLoading } = useUoms();
+	const [jobWorkMode, setJobWorkMode] = useState<JobWorkMode>(defaultMode);
+	const [warehouseId, setWarehouseId] = useState<number | null>(null);
+	const [departmentId, setDepartmentId] = useState<number | null>(null);
+	const { data: rawWarehouses = [], isLoading: warehousesLoading } = useWarehousesMinimal(jobWorkMode);
+	const warehouses = useMemo(
+		() => (Array.isArray(rawWarehouses) ? (rawWarehouses as WhOption[]) : []),
+		[rawWarehouses]
+	);
 	const { data: rawDepartments = [], isLoading: departmentsLoading } = useDepartmentsMinimal();
 	const departments = useMemo(
 		() => (Array.isArray(rawDepartments) ? (rawDepartments as DeptOption[]) : []),
@@ -74,8 +88,6 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 	const { data: members = [], isLoading: membersLoading } = useJobWorkCompanyMembers(open && isAdmin);
 	const { mutateAsync, isPending } = useCreateJobWorkOrder();
 
-	const [jobWorkMode, setJobWorkMode] = useState<JobWorkMode>(defaultMode);
-	const [departmentId, setDepartmentId] = useState<number | null>(null);
 	const [fromStock, setFromStock] = useState('0');
 	const [forJob, setForJob] = useState('0');
 	const [mode, setMode] = useState<DeliveryMode>('partial');
@@ -107,6 +119,7 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 			const stock = Number(line.remaining_qty) - job;
 			const today = getTodayIso();
 			setJobWorkMode(defaultMode);
+			setWarehouseId(null);
 			setDepartmentId(null);
 			setFromStock(String(stock > 0 ? stock : 0));
 			setForJob(String(job));
@@ -135,6 +148,17 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open, lineItemId, defaultMode]);
+
+	// Auto-select matching Internal or External warehouse whenever mode switches or warehouses load
+	useEffect(() => {
+		if (!open || warehouses.length === 0) return;
+		const valid = warehouses.some((w) => w.id === warehouseId);
+		if (!valid) {
+			const preferred =
+				warehouses.find((w) => w.warehouse_type === jobWorkMode) ?? warehouses[0] ?? null;
+			setWarehouseId(preferred?.id ?? null);
+		}
+	}, [open, jobWorkMode, warehouses, warehouseId]);
 
 	// Populate stage rows once if categories finish loading after the dialog opens
 	useEffect(() => {
@@ -192,6 +216,7 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 		try {
 			const order = await mutateAsync({
 				job_work_mode: jobWorkMode,
+				warehouse: warehouseId,
 				department: jobWorkMode === 'internal' ? departmentId : null,
 				sales_order_item: line.sales_order_item,
 				qty_from_stock: fromStock || 0,
@@ -258,29 +283,59 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 				compact
 				value={jobWorkMode}
 				onChange={(next) => {
-					if (next === 'external' || next === 'internal') setJobWorkMode(next);
+					if (next === 'external' || next === 'internal') {
+						setJobWorkMode(next);
+						setWarehouseId(null);
+						if (next === 'external') setDepartmentId(null);
+					}
 				}}
 			/>
 
-			{jobWorkMode === 'internal' && (
+			<div className={jobWorkMode === 'internal' ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : ''}>
 				<Autocomplete
-					options={departments}
-					loading={departmentsLoading}
+					options={warehouses}
+					loading={warehousesLoading}
 					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-					getOptionLabel={(o) => (o.code ? `${o.code} · ${o.name}` : o.name)}
+					getOptionLabel={(o) =>
+						`${o.code} · ${o.name} [${o.warehouse_type === 'internal' ? 'Internal' : o.warehouse_type === 'external' ? 'External' : 'General'}]`
+					}
 					isOptionEqualToValue={(a, b) => a.id === b.id}
-					value={departments.find((d) => d.id === departmentId) ?? null}
-					onChange={(_, v) => setDepartmentId(v?.id ?? null)}
+					value={warehouses.find((w) => w.id === warehouseId) ?? null}
+					onChange={(_, v) => setWarehouseId(v?.id ?? null)}
 					renderInput={(p) => (
 						<TextField
 							{...p}
 							size="small"
-							label="Internal Department / Floor (Optional)"
-							placeholder="Choose in-house department..."
+							label={
+								jobWorkMode === 'internal'
+									? 'Internal Warehouse (Auto-matched)'
+									: 'External Warehouse (Auto-matched)'
+							}
+							placeholder={`Choose ${jobWorkMode} warehouse...`}
+							helperText={`Automatically switches to ${jobWorkMode === 'internal' ? 'Internal' : 'External'} warehouses`}
 						/>
 					)}
 				/>
-			)}
+				{jobWorkMode === 'internal' && (
+					<Autocomplete
+						options={departments}
+						loading={departmentsLoading}
+						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+						getOptionLabel={(o) => (o.code ? `${o.code} · ${o.name}` : o.name)}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						value={departments.find((d) => d.id === departmentId) ?? null}
+						onChange={(_, v) => setDepartmentId(v?.id ?? null)}
+						renderInput={(p) => (
+							<TextField
+								{...p}
+								size="small"
+								label="Internal Department / Floor (Optional)"
+								placeholder="Choose in-house department..."
+							/>
+						)}
+					/>
+				)}
+			</div>
 
 			<Alert
 				severity="info"
