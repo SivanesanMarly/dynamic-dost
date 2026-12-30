@@ -34,6 +34,7 @@ import { BillStatusChip, JobWorkModeChip, OrderStatusChip } from '@/app/(control
 import { fmtCurrency, fmtDate, fmtQty } from '@/app/(control-panel)/jobwork/components/ui/format';
 import { useJobWorkPerms } from '@/app/(control-panel)/jobwork/components/ui/usePerms';
 import JobWorkOrderAccountsPanel from '@/app/(control-panel)/jobwork/components/ui/JobWorkOrderAccountsPanel';
+import WorkOrderStatementSection from '@/app/(control-panel)/jobwork/components/ui/WorkOrderStatementSection';
 import {
 	CreateBillDialog,
 	PayBillDialog,
@@ -687,109 +688,16 @@ export default function JobWorkAccountsView() {
 											</Table>
 										</TableContainer>
 
-										<Box>
-											<Typography sx={{ fontWeight: 700, fontSize: 15, mb: 1 }}>
-												Chronological Account Statement ({ledger.entries.length} entries)
-											</Typography>
-											<TableContainer
-												component={Paper}
-												variant="outlined"
-												sx={{ borderRadius: 2 }}
-											>
-												<Table size="small">
-													<TableHead>
-														<TableRow>
-															<TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
-															<TableCell sx={{ fontWeight: 700 }}>Ref #</TableCell>
-															<TableCell sx={{ fontWeight: 700 }}>Worker</TableCell>
-															<TableCell sx={{ fontWeight: 700 }}>Work Order</TableCell>
-															<TableCell sx={{ fontWeight: 700 }}>Particulars</TableCell>
-															<TableCell
-																align="right"
-																sx={{ fontWeight: 700 }}
-															>
-																Bill Payable (Cr)
-															</TableCell>
-															<TableCell
-																align="right"
-																sx={{ fontWeight: 700 }}
-															>
-																Paid (Dr)
-															</TableCell>
-															<TableCell
-																align="right"
-																sx={{ fontWeight: 700 }}
-															>
-																Running Balance
-															</TableCell>
-														</TableRow>
-													</TableHead>
-													<TableBody>
-														{ledger.entries.map((e) => (
-															<TableRow
-																key={e.id}
-																hover
-															>
-																<TableCell sx={{ whiteSpace: 'nowrap' }}>
-																	{fmtDate(e.date)}
-																</TableCell>
-																<TableCell>
-																	<b>{e.ref_number}</b>
-																</TableCell>
-																<TableCell>{e.worker_name}</TableCell>
-																<TableCell>{e.order_number || '—'}</TableCell>
-																<TableCell>
-																	{e.description}
-																	{e.payment_mode && (
-																		<Typography
-																			variant="caption"
-																			color="text.secondary"
-																			sx={{ display: 'block' }}
-																		>
-																			{e.payment_mode}
-																			{e.payment_reference
-																				? ` · Ref: ${e.payment_reference}`
-																				: ''}
-																		</Typography>
-																	)}
-																</TableCell>
-																<TableCell align="right">
-																	{e.credit > 0 ? fmtCurrency(e.credit) : '—'}
-																</TableCell>
-																<TableCell
-																	align="right"
-																	sx={{ color: 'success.main', fontWeight: 700 }}
-																>
-																	{e.debit > 0 ? fmtCurrency(e.debit) : '—'}
-																</TableCell>
-																<TableCell
-																	align="right"
-																	sx={{ fontWeight: 800 }}
-																>
-																	{fmtCurrency(e.running_balance)}
-																</TableCell>
-															</TableRow>
-														))}
-														{ledger.entries.length === 0 && (
-															<TableRow>
-																<TableCell
-																	colSpan={8}
-																	align="center"
-																>
-																	<Typography
-																		variant="body2"
-																		color="text.secondary"
-																		sx={{ py: 3 }}
-																	>
-																		No ledger entries yet.
-																	</Typography>
-																</TableCell>
-															</TableRow>
-														)}
-													</TableBody>
-												</Table>
-											</TableContainer>
-										</Box>
+										<WorkOrderStatementSection
+											ledger={ledger}
+											workerLabel={
+												ledgerWorkerId
+													? workersQuery.data?.find((w) => String(w.id) === ledgerWorkerId)?.name
+													: undefined
+											}
+											dateFrom={dateRange.date_from}
+											dateTo={dateRange.date_to}
+										/>
 									</>
 								)
 							)}
