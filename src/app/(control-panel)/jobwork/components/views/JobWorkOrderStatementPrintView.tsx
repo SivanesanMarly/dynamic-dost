@@ -190,7 +190,7 @@ export default function JobWorkOrderStatementPrintView() {
 					}}
 				>
 					<div>
-						<div style={{ fontSize: 19, fontWeight: 800 }}>{company?.name || 'DYNAMIC DOST'}</div>
+						<div style={{ fontSize: 19, fontWeight: 800, letterSpacing: '0.02em' }}>DYNAMIC DOST</div>
 						{addr && (
 							<div style={{ fontSize: 11, color: '#4B5563', marginTop: 3 }}>
 								{[addr.address_line1, addr.city, addr.state, addr.postal_code]
@@ -381,7 +381,9 @@ export default function JobWorkOrderStatementPrintView() {
 					}}
 				>
 					<div style={{ borderTop: '1px solid #9CA3AF', paddingTop: 6 }}>Prepared By (Accounts)</div>
-					<div style={{ borderTop: '1px solid #9CA3AF', paddingTop: 6 }}>Approved By</div>
+					<div style={{ borderTop: '1px solid #9CA3AF', paddingTop: 6 }}>
+						For DYNAMIC DOST (Authorized Signatory)
+					</div>
 					<div style={{ borderTop: '1px solid #9CA3AF', paddingTop: 6 }}>Job Worker / Receiver</div>
 				</div>
 			</div>

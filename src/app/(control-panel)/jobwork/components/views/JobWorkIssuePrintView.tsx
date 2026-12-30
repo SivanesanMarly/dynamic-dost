@@ -120,8 +120,8 @@ export default function JobWorkIssuePrintView() {
 					}}
 				>
 					<div>
-						<div style={{ fontSize: 19, fontWeight: 800, color: '#0F172A' }}>
-							{company?.name || 'DYNAMIC DOST'}
+						<div style={{ fontSize: 19, fontWeight: 800, color: '#0F172A', letterSpacing: '0.02em' }}>
+							DYNAMIC DOST
 						</div>
 						{addr && (
 							<div style={{ fontSize: 11, color: '#4B5563', marginTop: 4, maxWidth: 380 }}>
