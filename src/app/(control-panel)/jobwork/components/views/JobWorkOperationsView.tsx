@@ -34,6 +34,7 @@ import { AssignmentStatusChip, BillStatusChip, YieldChip } from '../ui/StatusChi
 import { DateRangeFilterBar, DateRangeValue } from '../ui/DateRangeFilterBar';
 import { downloadSafeCsv, fmtCurrency, fmtDate, fmtQty, isDateOverdue } from '../ui/format';
 import { useJobWorkPerms } from '../ui/usePerms';
+import WorkOrderStatementSection from '../ui/WorkOrderStatementSection';
 import {
 	CreateBillDialog,
 	IssueMaterialDialog,
@@ -1853,99 +1854,16 @@ export default function JobWorkOperationsView() {
 											</TableContainer>
 										</Box>
 
-										<Box>
-											<Typography sx={{ fontWeight: 700, fontSize: 15, mb: 1 }}>
-												Chronological Account Statement ({ledger.data.entries.length} entries)
-											</Typography>
-											<TableContainer
-												component={Paper}
-												variant="outlined"
-												sx={{ borderRadius: 2 }}
-											>
-												<Table size="small">
-													<TableHead>
-														<TableRow>
-															<TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
-															<TableCell sx={{ fontWeight: 700 }}>Ref #</TableCell>
-															<TableCell sx={{ fontWeight: 700 }}>Worker</TableCell>
-															<TableCell sx={{ fontWeight: 700 }}>Work Order</TableCell>
-															<TableCell sx={{ fontWeight: 700 }}>Particulars</TableCell>
-															<TableCell
-																align="right"
-																sx={{ fontWeight: 700 }}
-															>
-																Bill Payable (Cr)
-															</TableCell>
-															<TableCell
-																align="right"
-																sx={{ fontWeight: 700 }}
-															>
-																Paid (Dr)
-															</TableCell>
-															<TableCell
-																align="right"
-																sx={{ fontWeight: 700 }}
-															>
-																Running Balance
-															</TableCell>
-														</TableRow>
-													</TableHead>
-													<TableBody>
-														{ledger.data.entries.map((e) => (
-															<TableRow
-																key={e.id}
-																hover
-															>
-																<TableCell sx={{ whiteSpace: 'nowrap' }}>
-																	{fmtDate(e.date)}
-																</TableCell>
-																<TableCell>
-																	<b>{e.ref_number}</b>
-																</TableCell>
-																<TableCell>{e.worker_name}</TableCell>
-																<TableCell>{e.order_number || '—'}</TableCell>
-																<TableCell>
-																	{e.description}
-																	{e.payment_mode && (
-																		<Typography
-																			variant="caption"
-																			color="text.secondary"
-																			sx={{ display: 'block' }}
-																		>
-																			{e.payment_mode}
-																			{e.payment_reference
-																				? ` · Ref: ${e.payment_reference}`
-																				: ''}
-																		</Typography>
-																	)}
-																</TableCell>
-																<TableCell align="right">
-																	{e.credit > 0 ? fmtCurrency(e.credit) : '—'}
-																</TableCell>
-																<TableCell
-																	align="right"
-																	sx={{ color: 'success.main', fontWeight: 700 }}
-																>
-																	{e.debit > 0 ? fmtCurrency(e.debit) : '—'}
-																</TableCell>
-																<TableCell
-																	align="right"
-																	sx={{ fontWeight: 800 }}
-																>
-																	{fmtCurrency(e.running_balance)}
-																</TableCell>
-															</TableRow>
-														))}
-														{ledger.data.entries.length === 0 && (
-															<EmptyRow
-																colSpan={8}
-																message="No ledger entries yet."
-															/>
-														)}
-													</TableBody>
-												</Table>
-											</TableContainer>
-										</Box>
+										<WorkOrderStatementSection
+											ledger={ledger.data}
+											workerLabel={
+												ledgerWorkerId
+													? workersQuery.data?.find((w) => String(w.id) === ledgerWorkerId)?.name
+													: undefined
+											}
+											dateFrom={dateRange.date_from}
+											dateTo={dateRange.date_to}
+										/>
 									</>
 								)}
 							</Stack>

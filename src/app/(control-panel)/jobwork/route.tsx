@@ -13,10 +13,11 @@ const JobWorkOperationsView = lazy(() => import('./components/views/JobWorkOpera
 const JobWorkIssuePrintView = lazy(() => import('./components/views/JobWorkIssuePrintView'));
 const JobWorkSheetPrintView = lazy(() => import('./components/views/JobWorkSheetPrintView'));
 const JobWorkBillPrintView = lazy(() => import('./components/views/JobWorkBillPrintView'));
+const JobWorkOrderStatementPrintView = lazy(() => import('./components/views/JobWorkOrderStatementPrintView'));
 
 const route: FuseRouteItemType = {
 	path: 'apps/jobwork',
-	auth: ['admin', 'perm:jobwork.view'],
+	auth: ['admin', 'perm:jobwork.view', 'perm:accounts.view'],
 	element: <Outlet />,
 	children: [
 		{
@@ -60,6 +61,10 @@ const route: FuseRouteItemType = {
 		{
 			path: 'print/bill/:billId',
 			element: <JobWorkBillPrintView />
+		},
+		{
+			path: 'print/order-statement/:orderId',
+			element: <JobWorkOrderStatementPrintView />
 		}
 	]
 };

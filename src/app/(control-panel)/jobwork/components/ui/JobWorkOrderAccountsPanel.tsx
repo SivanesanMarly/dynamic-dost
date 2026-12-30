@@ -264,34 +264,47 @@ export function JobWorkOrderAccountsPanel({
 						payments, and track live balance due
 					</Typography>
 				</Box>
-				{canManage && order.status !== 'cancelled' && (
-					<Stack
-						direction="row"
-						spacing={1}
-						flexWrap="wrap"
-						useFlexGap
+				<Stack
+					direction="row"
+					spacing={1}
+					flexWrap="wrap"
+					useFlexGap
+				>
+					<Button
+						size="small"
+						variant="outlined"
+						color="inherit"
+						component={Link}
+						to={`/apps/jobwork/print/order-statement/${order.id}`}
+						startIcon={<FuseSvgIcon size={15}>lucide:printer</FuseSvgIcon>}
+						sx={{ textTransform: 'none', fontWeight: 600 }}
 					>
-						<Button
-							size="small"
-							variant="outlined"
-							onClick={openTermsModal}
-							startIcon={<FuseSvgIcon size={15}>lucide:calendar-clock</FuseSvgIcon>}
-							sx={{ textTransform: 'none', fontWeight: 600 }}
-						>
-							{terms.length > 0 ? 'Edit Payment Terms' : 'Set Payment Terms'}
-						</Button>
-						<Button
-							size="small"
-							variant="contained"
-							color="success"
-							onClick={() => openPayModal()}
-							startIcon={<FuseSvgIcon size={15}>lucide:indian-rupee</FuseSvgIcon>}
-							sx={{ textTransform: 'none', fontWeight: 700 }}
-						>
-							Record Payment / Advance
-						</Button>
-					</Stack>
-				)}
+						Print Order Bill
+					</Button>
+					{canManage && order.status !== 'cancelled' && (
+						<>
+							<Button
+								size="small"
+								variant="outlined"
+								onClick={openTermsModal}
+								startIcon={<FuseSvgIcon size={15}>lucide:calendar-clock</FuseSvgIcon>}
+								sx={{ textTransform: 'none', fontWeight: 600 }}
+							>
+								{terms.length > 0 ? 'Edit Payment Terms' : 'Set Payment Terms'}
+							</Button>
+							<Button
+								size="small"
+								variant="contained"
+								color="success"
+								onClick={() => openPayModal()}
+								startIcon={<FuseSvgIcon size={15}>lucide:indian-rupee</FuseSvgIcon>}
+								sx={{ textTransform: 'none', fontWeight: 700 }}
+							>
+								Record Payment / Advance
+							</Button>
+						</>
+					)}
+				</Stack>
 			</Stack>
 
 			{isLoading ? (

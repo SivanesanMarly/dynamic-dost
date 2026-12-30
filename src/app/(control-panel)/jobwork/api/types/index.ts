@@ -739,18 +739,46 @@ export interface JobWorkLedgerWorkerSummary {
 export interface JobWorkLedgerEntry {
 	id: string;
 	record_id: number;
+	bill_id?: number | null;
 	entry_type: 'bill' | 'payment';
 	date: string;
 	ref_number: string;
 	worker_id: number | null;
 	worker_name: string;
+	order_id?: number | null;
 	order_number: string | null;
+	product_name?: string;
+	job_work_mode?: JobWorkMode | '';
 	description: string;
 	payment_mode: string;
 	payment_reference: string;
+	amount?: number;
+	tds_amount?: number;
 	credit: number;
 	debit: number;
 	running_balance: number;
+	order_running_balance?: number;
+}
+
+export interface JobWorkLedgerWorkOrderGroup {
+	order_id: number | null;
+	order_number: string;
+	job_work_mode: JobWorkMode | '';
+	product_name: string;
+	customer_name: string;
+	order_date: string | null;
+	due_date: string | null;
+	order_status: string;
+	order_status_display: string;
+	workers: string[];
+	total_billed: number;
+	total_paid: number;
+	advance_paid: number;
+	balance_payable: number;
+	bills_count: number;
+	payments_count: number;
+	entries_count: number;
+	entries: JobWorkLedgerEntry[];
 }
 
 export interface JobWorkLedgerResponse {
@@ -761,6 +789,7 @@ export interface JobWorkLedgerResponse {
 		outstanding_balance: number;
 	};
 	workers: JobWorkLedgerWorkerSummary[];
+	work_orders?: JobWorkLedgerWorkOrderGroup[];
 	entries: JobWorkLedgerEntry[];
 }
 
