@@ -23,7 +23,12 @@ export const inventoryApi = {
 	getWarehousesMinimal: async (mode?: 'internal' | 'external'): Promise<Warehouse[]> => {
 		const q = mode ? `?mode=${mode}` : '';
 		const res = await api.get(`${BASE}/warehouses/minimal/${q}`).json<Warehouse[] | { results?: Warehouse[] }>();
-		return Array.isArray(res) ? res : (res?.results ?? []);
+		const list = Array.isArray(res) ? res : (res?.results ?? []);
+		if (mode) {
+			const strict = list.filter((w) => w.warehouse_type === mode);
+			if (strict.length > 0) return strict;
+		}
+		return list;
 	},
 
 	getWarehouse: (id: number): Promise<Warehouse> =>
