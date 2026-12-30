@@ -20,8 +20,9 @@ export const inventoryApi = {
 		const q = new URLSearchParams(params);
 		return api.get(`${BASE}/warehouses/?${q}`).json();
 	},
-	getWarehousesMinimal: async (): Promise<Warehouse[]> => {
-		const res = await api.get(`${BASE}/warehouses/minimal/`).json<Warehouse[] | { results?: Warehouse[] }>();
+	getWarehousesMinimal: async (mode?: 'internal' | 'external'): Promise<Warehouse[]> => {
+		const q = mode ? `?mode=${mode}` : '';
+		const res = await api.get(`${BASE}/warehouses/minimal/${q}`).json<Warehouse[] | { results?: Warehouse[] }>();
 		return Array.isArray(res) ? res : (res?.results ?? []);
 	},
 

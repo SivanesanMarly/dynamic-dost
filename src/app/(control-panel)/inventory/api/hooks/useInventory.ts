@@ -37,10 +37,10 @@ export const useWarehouses = (params?: Record<string, string>) =>
 		queryFn: () => inventoryApi.getWarehouses(params),
 	});
 
-export const useWarehousesMinimal = () =>
+export const useWarehousesMinimal = (mode?: 'internal' | 'external') =>
 	useQuery({
-		queryKey: ['warehouses', 'minimal'],
-		queryFn: inventoryApi.getWarehousesMinimal,
+		queryKey: mode ? ['warehouses', 'minimal', mode] : ['warehouses', 'minimal'],
+		queryFn: () => inventoryApi.getWarehousesMinimal(mode),
 	});
 
 export const useWarehouse = (id: number) =>

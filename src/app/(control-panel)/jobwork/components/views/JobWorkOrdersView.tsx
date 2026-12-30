@@ -111,6 +111,21 @@ function JobWorkOrdersView() {
 							{r.order_number}
 						</Typography>
 						<JobWorkModeChip mode={r.job_work_mode} />
+						{r.warehouse_code && (
+							<Chip
+								size="small"
+								variant="outlined"
+								color={
+									r.warehouse_type === 'internal'
+										? 'info'
+										: r.warehouse_type === 'external'
+											? 'warning'
+											: 'default'
+								}
+								label={r.warehouse_code}
+								sx={{ height: 20, fontSize: 10.5, fontWeight: 700 }}
+							/>
+						)}
 						{r.is_forced_order && <ForcedOrderChip />}
 					</Stack>
 					<Typography

@@ -172,6 +172,7 @@ export interface MigrateJobWorkModeInput {
 	target_mode: JobWorkMode;
 	migration_type: 'switch' | 'split';
 	migrate_qty?: string | number | null;
+	warehouse?: number | null;
 	department?: number | null;
 	reason?: string;
 }
@@ -187,6 +188,11 @@ export interface JobWorkOrder {
 	order_number: string;
 	job_work_mode: JobWorkMode;
 	job_work_mode_display: string;
+	warehouse?: number | null;
+	warehouse_name?: string | null;
+	warehouse_code?: string | null;
+	warehouse_type?: 'internal' | 'external' | 'both' | null;
+	warehouse_type_display?: string | null;
 	department: number | null;
 	department_name: string | null;
 	order_date: string;
@@ -314,6 +320,7 @@ export interface StageInput {
 
 export interface CreateJobWorkOrderInput {
 	job_work_mode?: JobWorkMode;
+	warehouse?: number | null;
 	department?: number | null;
 	sales_order_item?: number | null;
 	product?: number | null;
@@ -390,6 +397,12 @@ export interface JobWorkAssignment {
 	order_id: number;
 	order_number: string;
 	customer_name: string;
+	job_work_mode?: JobWorkMode;
+	order_warehouse?: number | null;
+	order_warehouse_name?: string | null;
+	order_warehouse_code?: string | null;
+	order_warehouse_type?: 'internal' | 'external' | 'both' | null;
+	is_forced_order?: boolean;
 	product_id: number;
 	product_name: string;
 	product_code: string;

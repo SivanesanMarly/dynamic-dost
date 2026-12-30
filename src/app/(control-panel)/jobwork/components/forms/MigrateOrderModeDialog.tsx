@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Autocomplete, Box, Button, Chip, Paper, Stack, TextField, Typography } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 import { enqueueSnackbar } from 'notistack';
-import { useDepartmentsMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
+import { useDepartmentsMinimal, useWarehousesMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
 import FormDialog from '../ui/FormDialog';
 import { JobWorkModeChip } from '../ui/StatusChips';
 import { fmtQty } from '../ui/format';
@@ -13,6 +13,12 @@ import { getErrorMessage } from '../../api/services/jobworkApi';
 import type { JobWorkMode, JobWorkOrder, MigrateJobWorkModeResult } from '../../api/types';
 
 type DeptOption = { id: number; name: string; code: string };
+type WhOption = {
+	id: number;
+	name: string;
+	code: string;
+	warehouse_type?: 'internal' | 'external' | 'both';
+};
 
 interface MigrateOrderModeDialogProps {
 	open: boolean;
@@ -23,20 +29,26 @@ interface MigrateOrderModeDialogProps {
 
 export function MigrateOrderModeDialog({ open, order, onClose, onMigrated }: MigrateOrderModeDialogProps) {
 	const migrate = useMigrateJobWorkMode();
-	const { data: rawDepts = [] } = useDepartmentsMinimal();
-	const departments = useMemo(
-		() => (Array.isArray(rawDepts) ? (rawDepts as DeptOption[]) : []),
-		[rawDepts]
-	);
-
 	const totalQty = order ? Number(order.qty_for_job_work || 0) : 0;
 	const canSplit = totalQty > 1;
 	const targetMode: JobWorkMode = order?.job_work_mode === 'internal' ? 'external' : 'internal';
 	const currentLabel = order?.job_work_mode === 'internal' ? 'Internal Job Work' : 'External Job Work';
 	const targetLabel = targetMode === 'internal' ? 'Internal Job Work' : 'External Job Work';
 
+	const { data: rawWarehouses = [], isLoading: warehousesLoading } = useWarehousesMinimal(targetMode);
+	const targetWarehouses = useMemo(
+		() => (Array.isArray(rawWarehouses) ? (rawWarehouses as WhOption[]) : []),
+		[rawWarehouses]
+	);
+	const { data: rawDepts = [] } = useDepartmentsMinimal();
+	const departments = useMemo(
+		() => (Array.isArray(rawDepts) ? (rawDepts as DeptOption[]) : []),
+		[rawDepts]
+	);
+
 	const [migrationType, setMigrationType] = useState<'split' | 'switch'>('split');
 	const [migrateQty, setMigrateQty] = useState('');
+	const [targetWarehouse, setTargetWarehouse] = useState<WhOption | null>(null);
 	const [department, setDepartment] = useState<DeptOption | null>(null);
 	const [reason, setReason] = useState('');
 	const [error, setError] = useState('');
@@ -48,10 +60,21 @@ export function MigrateOrderModeDialog({ open, order, onClose, onMigrated }: Mig
 		setMigrationType(defaultType);
 		const half = qty > 1 ? Number((qty / 2).toFixed(2)) : 0;
 		setMigrateQty(half ? String(half) : '');
+		setTargetWarehouse(null);
 		setDepartment(null);
 		setReason('');
 		setError('');
 	}, [open, order]);
+
+	// Auto-select the primary target Internal/External warehouse as soon as options load
+	useEffect(() => {
+		if (!open || !order || targetWarehouses.length === 0) return;
+		if (!targetWarehouse || !targetWarehouses.some((w) => w.id === targetWarehouse.id)) {
+			const preferred =
+				targetWarehouses.find((w) => w.warehouse_type === targetMode) ?? targetWarehouses[0] ?? null;
+			setTargetWarehouse(preferred);
+		}
+	}, [open, order, targetMode, targetWarehouses, targetWarehouse]);
 
 	const numericMove = Number(migrateQty || 0);
 	const remainingQty = Math.max(0, Number((totalQty - numericMove).toFixed(4)));
@@ -88,6 +111,7 @@ export function MigrateOrderModeDialog({ open, order, onClose, onMigrated }: Mig
 					target_mode: targetMode,
 					migration_type: migrationType,
 					migrate_qty: migrationType === 'split' ? numericMove : undefined,
+					warehouse: targetWarehouse?.id ?? null,
 					department: targetMode === 'internal' ? (department?.id ?? null) : null,
 					reason: reason.trim()
 				}
@@ -361,6 +385,35 @@ export function MigrateOrderModeDialog({ open, order, onClose, onMigrated }: Mig
 					</Paper>
 				)}
 
+				<Autocomplete
+					options={targetWarehouses}
+					loading={warehousesLoading}
+					value={targetWarehouse}
+					onChange={(_, v) => setTargetWarehouse(v)}
+					getOptionLabel={(w) =>
+						`${w.code} · ${w.name} [${w.warehouse_type === 'internal' ? 'Internal' : w.warehouse_type === 'external' ? 'External' : 'General'}]`
+					}
+					isOptionEqualToValue={(a, b) => a.id === b.id}
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+					renderInput={(params) => (
+						<TextField
+							{...params}
+							size="small"
+							label={
+								targetMode === 'internal'
+									? 'Target Internal Warehouse (Auto-switched)'
+									: 'Target External Warehouse (Auto-switched)'
+							}
+							placeholder={`Choose ${targetMode} warehouse...`}
+							helperText={
+								order.warehouse_code
+									? `Switching from ${order.warehouse_code} (${order.warehouse_name}) to a ${targetMode === 'internal' ? 'Internal' : 'External'} warehouse`
+									: `Automatically selects the matching ${targetMode === 'internal' ? 'Internal' : 'External'} warehouse`
+							}
+						/>
+					)}
+				/>
+
 				{targetMode === 'internal' && (
 					<Autocomplete
 						options={departments}
@@ -368,7 +421,7 @@ export function MigrateOrderModeDialog({ open, order, onClose, onMigrated }: Mig
 						onChange={(_, v) => setDepartment(v)}
 						getOptionLabel={(d) => `${d.name}${d.code ? ` (${d.code})` : ''}`}
 						isOptionEqualToValue={(a, b) => a.id === b.id}
-						slotProps={{ popper: { sx: { zIndex: 1500 } } }}
+						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 						renderInput={(params) => (
 							<TextField
 								{...params}

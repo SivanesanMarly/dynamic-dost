@@ -519,6 +519,22 @@ function JobWorkOrderDetailView() {
 				<Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
 					<OrderStatusChip status={order.status} />
 					<JobWorkModeChip mode={order.job_work_mode} />
+					{order.warehouse_name && (
+						<Chip
+							size="small"
+							color={
+								order.warehouse_type === 'internal'
+									? 'info'
+									: order.warehouse_type === 'external'
+										? 'warning'
+										: 'default'
+							}
+							variant="outlined"
+							icon={<FuseSvgIcon size={13}>lucide:warehouse</FuseSvgIcon>}
+							label={`Warehouse: ${order.warehouse_code} · ${order.warehouse_name}`}
+							sx={{ fontWeight: 600 }}
+						/>
+					)}
 					{order.department_name && (
 						<Chip
 							size="small"

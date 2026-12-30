@@ -1,10 +1,14 @@
 // inventory/api/types/index.ts
 
+export type WarehouseType = 'internal' | 'external' | 'both';
+
 export interface Warehouse {
 	id: number;
 	name: string;
 	code: string;
 	location: string;
+	warehouse_type?: WarehouseType;
+	warehouse_type_display?: string;
 	is_active: boolean;
 	department_count?: number;
 	created_at?: string;
