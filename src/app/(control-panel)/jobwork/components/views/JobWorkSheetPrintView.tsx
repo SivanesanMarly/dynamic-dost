@@ -5,7 +5,6 @@ import { Box, Button, Stack, Typography } from '@mui/material';
 import Link from '@fuse/core/Link';
 import FuseLoading from '@fuse/core/FuseLoading';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
-import { useCompany } from '@/app/(control-panel)/companies/api/hooks/useCompany';
 import { useJobWorkSheetDetail } from '../../api/hooks/useJobWorkOperations';
 import { fmtDateTime, fmtQty } from '../ui/format';
 
@@ -13,8 +12,6 @@ export default function JobWorkSheetPrintView() {
 	const { stageId } = useParams();
 	const id = Number(stageId);
 	const { data: sheet, isLoading, isError } = useJobWorkSheetDetail(id);
-	const companyId = localStorage.getItem('company_id');
-	const { data: company } = useCompany(companyId);
 	const contentRef = useRef<HTMLDivElement>(null);
 
 	const handlePrint = useReactToPrint({
@@ -109,7 +106,7 @@ export default function JobWorkSheetPrintView() {
 					}}
 				>
 					<div>
-						<div style={{ fontSize: 19, fontWeight: 800 }}>{company?.name || 'DYNAMIC DOST'}</div>
+						<div style={{ fontSize: 19, fontWeight: 800, letterSpacing: '0.02em' }}>DYNAMIC DOST</div>
 						<div style={{ fontSize: 12, color: '#4B5563', marginTop: 2 }}>
 							Production Floor — Cutting & Raw Material Sheet
 						</div>
