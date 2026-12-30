@@ -41,6 +41,9 @@ export default function JobWorkBillPrintView() {
 	}
 
 	const addr = company?.billing_address;
+	const postedPayments = (bill.payments ?? []).filter((p) => p.status === 'posted');
+	const paidAmt = Number(bill.paid_amount ?? 0);
+	const balanceAmt = Number(bill.balance_amount ?? Math.max(0, Number(bill.payable_amount || 0) - paidAmt));
 
 	return (
 		<Box sx={{ minHeight: '100vh', bgcolor: '#F1F5F9', p: { xs: 2, sm: 4 } }}>
@@ -48,6 +51,8 @@ export default function JobWorkBillPrintView() {
 				direction="row"
 				justifyContent="space-between"
 				alignItems="center"
+				flexWrap="wrap"
+				gap={1}
 				sx={{ maxWidth: 880, mx: 'auto', mb: 2.5 }}
 				className="print:hidden"
 			>
@@ -57,7 +62,7 @@ export default function JobWorkBillPrintView() {
 						color="text.secondary"
 						sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}
 					>
-						Job Worker Bill Passing & Settlement Voucher
+						Job Work Invoice & Multi-Term Settlement Voucher
 					</Typography>
 					<Typography
 						variant="h5"
@@ -74,9 +79,17 @@ export default function JobWorkBillPrintView() {
 						variant="outlined"
 						size="small"
 						component={Link}
-						to="/apps/jobwork/operations"
+						to="/apps/accounting/jobwork-payments?tab=bills"
 					>
-						← Operations
+						← Accounts
+					</Button>
+					<Button
+						variant="outlined"
+						size="small"
+						component={Link}
+						to="/apps/jobwork/operations?tab=bills"
+					>
+						Operations
 					</Button>
 					<Button
 						variant="contained"
@@ -113,7 +126,7 @@ export default function JobWorkBillPrintView() {
 					}}
 				>
 					<div>
-						<div style={{ fontSize: 19, fontWeight: 800 }}>{company?.name || 'Dynamic Dost'}</div>
+						<div style={{ fontSize: 19, fontWeight: 800 }}>{company?.name || 'DYNAMIC DOST'}</div>
 						{addr && (
 							<div style={{ fontSize: 11, color: '#4B5563', marginTop: 3 }}>
 								{[addr.address_line1, addr.city, addr.state, addr.postal_code]
@@ -135,7 +148,7 @@ export default function JobWorkBillPrintView() {
 								color: '#D97706'
 							}}
 						>
-							Job Work Payment Voucher
+							Job Work Invoice & Payment Voucher
 						</div>
 						<div style={{ fontSize: 18, fontWeight: 800, marginTop: 4 }}>{bill.bill_number}</div>
 						<div style={{ fontSize: 12 }}>
@@ -178,7 +191,7 @@ export default function JobWorkBillPrintView() {
 						<div>IFSC: {bill.worker_bank_ifsc || '—'}</div>
 						{bill.payment_mode && (
 							<div style={{ marginTop: 4, fontWeight: 600, color: '#059669' }}>
-								Paid via {bill.payment_mode}
+								Latest Payment: {bill.payment_mode}
 								{bill.payment_reference ? ` · Ref: ${bill.payment_reference}` : ''}
 							</div>
 						)}
@@ -248,7 +261,7 @@ export default function JobWorkBillPrintView() {
 							</div>
 						)}
 					</div>
-					<div style={{ width: 280, fontSize: 12, border: '1px solid #E5E7EB', borderRadius: 6, padding: 12 }}>
+					<div style={{ width: 290, fontSize: 12, border: '1px solid #E5E7EB', borderRadius: 6, padding: 12 }}>
 						<TotalRow
 							label="Gross Labor Amount"
 							value={fmtCurrency(bill.gross_amount)}
@@ -283,15 +296,100 @@ export default function JobWorkBillPrintView() {
 							<span>Net Payable</span>
 							<span>{fmtCurrency(bill.payable_amount)}</span>
 						</div>
+						{paidAmt > 0 && (
+							<>
+								<div
+									style={{
+										display: 'flex',
+										justifyContent: 'space-between',
+										marginTop: 6,
+										color: '#059669',
+										fontWeight: 700
+									}}
+								>
+									<span>Paid ({postedPayments.length} term{postedPayments.length === 1 ? '' : 's'})</span>
+									<span>- {fmtCurrency(paidAmt)}</span>
+								</div>
+								<div
+									style={{
+										display: 'flex',
+										justifyContent: 'space-between',
+										borderTop: '1px dashed #CBD5E1',
+										marginTop: 6,
+										paddingTop: 6,
+										fontWeight: 800,
+										color: balanceAmt > 0 ? '#D97706' : '#059669'
+									}}
+								>
+									<span>Balance Due</span>
+									<span>{fmtCurrency(balanceAmt)}</span>
+								</div>
+							</>
+						)}
 					</div>
 				</div>
+
+				{/* Multi-Term Installment History */}
+				{postedPayments.length > 0 && (
+					<div style={{ marginTop: 22 }}>
+						<div
+							style={{
+								fontSize: 11,
+								fontWeight: 700,
+								textTransform: 'uppercase',
+								color: '#4B5563',
+								marginBottom: 6
+							}}
+						>
+							Payment Terms / Installments Recorded ({postedPayments.length})
+						</div>
+						<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
+							<thead>
+								<tr style={{ background: '#F8FAFC', borderBottom: '1px solid #CBD5E1' }}>
+									<th style={{ textAlign: 'left', padding: '6px 8px' }}>Payment #</th>
+									<th style={{ textAlign: 'left', padding: '6px 8px' }}>Date</th>
+									<th style={{ textAlign: 'left', padding: '6px 8px' }}>Term</th>
+									<th style={{ textAlign: 'left', padding: '6px 8px' }}>Mode & Ref</th>
+									<th style={{ textAlign: 'right', padding: '6px 8px' }}>Paid</th>
+									<th style={{ textAlign: 'right', padding: '6px 8px' }}>TDS</th>
+									<th style={{ textAlign: 'right', padding: '6px 8px' }}>Settled</th>
+								</tr>
+							</thead>
+							<tbody>
+								{postedPayments.map((p) => (
+									<tr
+										key={p.id}
+										style={{ borderBottom: '1px solid #E5E7EB' }}
+									>
+										<td style={{ padding: '6px 8px', fontWeight: 700 }}>{p.payment_number}</td>
+										<td style={{ padding: '6px 8px' }}>{fmtDate(p.payment_date)}</td>
+										<td style={{ padding: '6px 8px' }}>{p.term_label || p.payment_type_display}</td>
+										<td style={{ padding: '6px 8px' }}>
+											{p.payment_mode}
+											{p.payment_reference ? ` · ${p.payment_reference}` : ''}
+										</td>
+										<td style={{ textAlign: 'right', padding: '6px 8px' }}>
+											{fmtCurrency(p.amount)}
+										</td>
+										<td style={{ textAlign: 'right', padding: '6px 8px' }}>
+											{Number(p.tds_amount) > 0 ? fmtCurrency(p.tds_amount) : '—'}
+										</td>
+										<td style={{ textAlign: 'right', padding: '6px 8px', fontWeight: 700 }}>
+											{fmtCurrency(p.total_settled)}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				)}
 
 				<div
 					style={{
 						display: 'grid',
 						gridTemplateColumns: '1fr 1fr 1fr',
 						gap: 24,
-						marginTop: 48,
+						marginTop: 44,
 						fontSize: 11,
 						color: '#4B5563',
 						textAlign: 'center'

@@ -45,7 +45,7 @@ function AuthShell({ title, subtitle, children, maxWidth = 420 }: AuthShellProps
 							<LogoMark />
 							<div className="leading-tight">
 								<div className="text-base font-bold text-slate-900 dark:text-slate-100">
-									Dynamic Dost
+									DYNAMIC DOST
 								</div>
 								<div className="text-xs text-slate-500 dark:text-slate-400">ERP Platform</div>
 							</div>
@@ -66,7 +66,7 @@ function AuthShell({ title, subtitle, children, maxWidth = 420 }: AuthShellProps
 				</div>
 
 				<footer className="relative z-10 px-6 pb-6 text-center text-xs text-slate-400 sm:px-12 dark:text-slate-500">
-					&copy; {new Date().getFullYear()} Dynamic Dost. All rights reserved.
+					&copy; {new Date().getFullYear()} DYNAMIC DOST. All rights reserved.
 				</footer>
 			</main>
 		</div>

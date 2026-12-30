@@ -109,7 +109,7 @@ export default function JobWorkSheetPrintView() {
 					}}
 				>
 					<div>
-						<div style={{ fontSize: 19, fontWeight: 800 }}>{company?.name || 'Dynamic Dost'}</div>
+						<div style={{ fontSize: 19, fontWeight: 800 }}>{company?.name || 'DYNAMIC DOST'}</div>
 						<div style={{ fontSize: 12, color: '#4B5563', marginTop: 2 }}>
 							Production Floor — Cutting & Raw Material Sheet
 						</div>
