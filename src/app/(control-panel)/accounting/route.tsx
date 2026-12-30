@@ -11,6 +11,7 @@ const DueBillsReportView = lazy(() => import('./components/views/DueBillsReportV
 const DueBillsPrintView = lazy(() => import('./components/views/DueBillsPrintView'));
 const AgingReportView = lazy(() => import('./components/views/AgingReportView'));
 const PaymentRegisterView = lazy(() => import('./components/views/PaymentRegisterView'));
+const JobWorkAccountsView = lazy(() => import('./components/views/JobWorkAccountsView'));
 
 /**
  * The Purchase Orders Route.
@@ -87,6 +88,15 @@ const route: FuseRouteItemType = {
 				{
 					path: '',
 					element: <PaymentRegisterView />
+				}
+			]
+		},
+		{
+			path: 'jobwork-payments',
+			children: [
+				{
+					path: '',
+					element: <JobWorkAccountsView />
 				}
 			]
 		},
