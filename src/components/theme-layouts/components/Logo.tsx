@@ -37,7 +37,7 @@ function Logo(props: LogoProps) {
 						isDark ? 'text-white' : 'text-slate-900 dark:text-slate-100'
 					)}
 				>
-					Dynamic Dost
+					DYNAMIC DOST
 				</Typography>
 				<Typography
 					className={clsx(

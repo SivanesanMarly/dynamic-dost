@@ -2,7 +2,7 @@ import Typography from '@mui/material/Typography';
 
 /* Company details, taken from https://dynamicdost.com */
 const COMPANY = {
-	name: 'Dynamic Dost',
+	name: 'DYNAMIC DOST',
 	group: 'Group of Companies',
 	headline: 'Zippers, webbing, labels and threads from one supplier.',
 	summary:

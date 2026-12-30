@@ -22,6 +22,7 @@ import {
 	Typography
 } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
+import Link from '@fuse/core/Link';
 import { enqueueSnackbar } from 'notistack';
 import FormDialog from './FormDialog';
 import { BillStatusChip } from './StatusChips';
@@ -561,6 +562,16 @@ export function JobWorkOrderAccountsPanel({
 											</Typography>
 										</Box>
 										<BillStatusChip status={b.status} />
+										<Button
+											size="small"
+											variant="outlined"
+											component={Link}
+											to={`/apps/jobwork/print/bill/${b.id}`}
+											startIcon={<FuseSvgIcon size={13}>lucide:printer</FuseSvgIcon>}
+											sx={{ textTransform: 'none', py: 0.2, fontSize: 12 }}
+										>
+											Print Invoice
+										</Button>
 									</Paper>
 								))}
 							</Stack>
