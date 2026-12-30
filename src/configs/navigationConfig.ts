@@ -537,6 +537,14 @@ const navigationConfig: FuseNavItemType[] = [
 				end: true
 			},
 			{
+				id: 'apps.accounts.jobwork-payments',
+				title: 'Job Work Payments',
+				type: 'item',
+				url: '/apps/accounting/jobwork-payments',
+				auth: ['admin', 'perm:accounts.view', 'perm:jobwork.view'],
+				end: false
+			},
+			{
 				id: 'apps.accounts.rejected-payments',
 				title: 'Rejected Payments',
 				type: 'item',
