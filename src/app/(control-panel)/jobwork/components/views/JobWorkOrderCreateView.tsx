@@ -183,9 +183,9 @@ function JobWorkOrderCreateView() {
 								placeholder={
 									selectedWh.length
 										? ''
-										: `All ${workMode === 'internal' ? 'Internal & General' : 'External & General'} warehouses`
+										: `All ${workMode === 'internal' ? 'Internal' : 'External'} warehouses`
 								}
-								helperText={`Showing ${workMode === 'internal' ? 'Internal (In-House)' : 'External (Job Work)'} + General warehouses. Switch mode above to flip warehouses.`}
+								helperText={`Showing ONLY ${workMode === 'internal' ? 'Internal (In-House)' : 'External (Job Work)'} warehouses. Switch mode above to flip warehouses.`}
 							/>
 						)}
 					/>
