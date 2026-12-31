@@ -107,6 +107,14 @@ export const jobworkOrdersApi = {
 	unskipStage: (stageId: number): Promise<JobWorkOrder> =>
 		api.post(`${STAGES}${stageId}/unskip/`, { json: {} }).json(),
 
+	prepareExternalStage: (stageId: number): Promise<JobWorkOrder & { assignment_id: number }> =>
+		api.post(`${STAGES}${stageId}/prepare-external/`, { json: {} }).json(),
+
+	toggleHighlight: (
+		id: number,
+		payload: { is_highlighted?: boolean; highlight_note?: string }
+	): Promise<JobWorkOrder> => api.post(`${ORDERS}${id}/toggle-highlight/`, { json: payload }).json(),
+
 	/** Approved / processing sales orders the user can pick from. */
 	salesOrderOptions: async (): Promise<SalesOrderOption[]> => {
 		const load = async (status: string) => {

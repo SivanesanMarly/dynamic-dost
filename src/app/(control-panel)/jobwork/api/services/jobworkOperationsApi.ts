@@ -54,6 +54,7 @@ export interface CreateIssuePayload {
 	remarks?: string;
 	force_issue?: boolean;
 	force_reason?: string;
+	defer_inventory_update?: boolean;
 	lines: {
 		product: number;
 		uom: number;

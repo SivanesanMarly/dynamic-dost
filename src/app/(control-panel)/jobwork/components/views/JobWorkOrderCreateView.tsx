@@ -59,15 +59,18 @@ function JobWorkOrderCreateView() {
 	const initialMode: JobWorkMode = params.get('mode') === 'internal' ? 'internal' : 'external';
 	const [workMode, setWorkMode] = useState<JobWorkMode>(initialMode);
 	const { data: salesOrders = [], isLoading: loadingSO } = useSalesOrderOptions();
-	const { data: rawWarehouses = [], isLoading: loadingWh } = useWarehousesMinimal(workMode);
-	const warehouses = Array.isArray(rawWarehouses) ? (rawWarehouses as WarehouseOption[]) : [];
+	// Materials are always provided from our own (in-house) warehouses — never check external warehouse stock
+	const { data: rawWarehouses = [], isLoading: loadingWh } = useWarehousesMinimal('internal');
+	const warehouses = Array.isArray(rawWarehouses)
+		? (rawWarehouses as WarehouseOption[]).filter((w) => w.warehouse_type !== 'external')
+		: [];
 
 	const [soId, setSoId] = useState<number | null>(params.get('salesOrder') ? Number(params.get('salesOrder')) : null);
 	const [selectedWh, setSelectedWh] = useState<WarehouseOption[]>([]);
 	const [line, setLine] = useState<StockCheckLine | null>(null);
 	const [forceOpen, setForceOpen] = useState(false);
 
-	// The warehouse filter is sent with the request; empty = all matching warehouses for selected mode.
+	// The warehouse filter is sent with the request; empty = all matching internal warehouses.
 	const {
 		data: check,
 		isFetching,
@@ -79,19 +82,12 @@ function JobWorkOrderCreateView() {
 
 	useEffect(() => setLine(null), [soId]);
 
-	// Whenever user switches External <-> Internal, drop any selected warehouse that doesn't belong to the new mode
-	useEffect(() => {
-		setSelectedWh((prev) =>
-			prev.filter((w) => !w.warehouse_type || w.warehouse_type === workMode || w.warehouse_type === 'both')
-		);
-	}, [workMode]);
-
 	const soValue: SalesOrderOption | null = salesOrders.find((s) => s.id === soId) ?? null;
 
 	return (
 		<PageShell
 			title="New Job Work Order"
-			subtitle="Step 1: Choose External or Internal Job Work → Step 2: Pick an approved Sales Order → Step 3: Create Job Work"
+			subtitle="Step 1: Choose External (default) or Internal Job Work → Step 2: Pick an approved Sales Order → Step 3: Create Job Work"
 			icon="lucide:clipboard-plus"
 			actions={
 				<Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
@@ -131,7 +127,7 @@ function JobWorkOrderCreateView() {
 					variant="subtitle2"
 					sx={{ fontWeight: 700, mb: 1.5 }}
 				>
-					Step 1 — Select Approved Sales Order & {workMode === 'internal' ? 'Internal' : 'External'} Warehouses
+					Step 1 — Select Approved Sales Order &amp; Own In-House Warehouses (for stock check)
 				</Typography>
 				<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 					<Autocomplete
@@ -157,7 +153,7 @@ function JobWorkOrderCreateView() {
 						multiple
 						options={warehouses}
 						loading={loadingWh}
-						noOptionsText={`No active ${workMode} warehouses found`}
+						noOptionsText="No active in-house warehouses found"
 						getOptionLabel={(o) => `${o.code} · ${o.name} [${whTypeTag(o.warehouse_type)}]`}
 						isOptionEqualToValue={(a, b) => a.id === b.id}
 						value={selectedWh}
@@ -169,7 +165,7 @@ function JobWorkOrderCreateView() {
 									<Chip
 										key={key}
 										size="small"
-										color={option.warehouse_type === 'internal' ? 'info' : option.warehouse_type === 'external' ? 'warning' : 'default'}
+										color="info"
 										label={`${option.code} (${whTypeTag(option.warehouse_type)})`}
 										{...tagProps}
 									/>
@@ -179,13 +175,9 @@ function JobWorkOrderCreateView() {
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label={`${workMode === 'internal' ? 'Internal' : 'External'} Warehouses (optional filter)`}
-								placeholder={
-									selectedWh.length
-										? ''
-										: `All ${workMode === 'internal' ? 'Internal' : 'External'} warehouses`
-								}
-								helperText={`Showing ONLY ${workMode === 'internal' ? 'Internal (In-House)' : 'External (Job Work)'} warehouses. Switch mode above to flip warehouses.`}
+								label="Own In-House Warehouses (optional stock filter)"
+								placeholder={selectedWh.length ? '' : 'All Own In-House warehouses'}
+								helperText="Materials are provided from your own warehouse — external warehouse stock is never checked."
 							/>
 						)}
 					/>

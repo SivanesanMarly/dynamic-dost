@@ -1,7 +1,7 @@
 // src/app/(control-panel)/products/components/ui/UomsTable.tsx
 import { useMemo } from 'react';
 import { type MRT_ColumnDef, MRT_RowData, MaterialReactTableProps } from 'material-react-table';
-import { Box, ListItemIcon, MenuItem, Typography } from '@mui/material';
+import { Box, Chip, ListItemIcon, MenuItem, Stack, Typography } from '@mui/material';
 import FuseSvgIcon from '@fuse/core/FuseSvgIcon';
 import Link from '@fuse/core/Link';
 import NavLinkAdapter from '@fuse/core/NavLinkAdapter';
@@ -12,6 +12,7 @@ import { useTableFilters } from 'src/hooks/useTableFilters';
 import { useUomsPage } from '../../api/hooks/useUoms';
 import { useDeleteUom } from '../../api/hooks/useDeleteUom';
 import { UnitOfMeasure } from '../../api/types';
+import { findStandardUomMeta } from '../forms/UomForm';
 import {
 	ADMIN_ACCENTS, AdminListLayout, GradientButton, KpiTile, MobileListItem, TileAvatar
 } from '@/components/admin/AdminUI';
@@ -142,6 +143,41 @@ function UomsTable() {
 						{row.original.is_weight_based ? 'Weight based' : 'Count based'}
 					</Box>
 				)
+			},
+			{
+				id: 'auto_conversions',
+				header: 'Auto Conversions',
+				size: 320,
+				enableSorting: false,
+				Cell: ({ row }) => {
+					const meta = findStandardUomMeta(row.original.code);
+					if (!meta) {
+						return (
+							<Typography variant="caption" color="text.disabled">
+								Custom unit
+							</Typography>
+						);
+					}
+					return (
+						<Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap alignItems="center">
+							<Chip
+								size="small"
+								color="primary"
+								variant="outlined"
+								label={meta.family}
+								sx={{ height: 20, fontSize: 10.5, fontWeight: 700 }}
+							/>
+							{meta.conversions.slice(0, 2).map((c) => (
+								<Chip
+									key={c.targetCode}
+									size="small"
+									label={c.formula}
+									sx={{ height: 20, fontSize: 10.5 }}
+								/>
+							))}
+						</Stack>
+					);
+				}
 			}
 		],
 		[pageIndex, pageSize]

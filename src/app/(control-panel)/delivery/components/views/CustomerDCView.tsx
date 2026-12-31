@@ -148,12 +148,18 @@ export default function CustomerDCView() {
 					variant="outlined"
 					sx={{ height: 22, fontSize: 11.5, fontWeight: 600, borderRadius: 1.25 }} />
 			) },
-		{ id: 'transport', header: 'Transport / LR', size: 170, enableSorting: false,
+		{ id: 'transport', header: 'Dispatch / Transport', size: 185, enableSorting: false,
 			Cell: ({ row }) => {
-				const { transport_name, lr_number, driver_name } = row.original;
-				if (!transport_name && !lr_number) return <Typography variant="caption" color="text.disabled">—</Typography>;
+				const { dispatch_type, transport_name, lr_number, driver_name } = row.original;
 				return (
-					<Stack spacing={0}>
+					<Stack spacing={0.25} alignItems="flex-start">
+						<Chip
+							size="small"
+							label={dispatch_type === 'outside' ? 'Outside' : 'Own'}
+							color={dispatch_type === 'outside' ? 'warning' : 'info'}
+							variant="outlined"
+							sx={{ height: 20, fontSize: 11, fontWeight: 700 }}
+						/>
 						{transport_name && <Typography variant="body2">{transport_name}</Typography>}
 						{lr_number && <Typography variant="caption" color="text.secondary">LR: {lr_number}</Typography>}
 						{driver_name && <Typography variant="caption" color="text.secondary">Driver: {driver_name}</Typography>}

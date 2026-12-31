@@ -440,31 +440,66 @@ export function JobWorkOrderAccountsPanel({
 							Direct Pay (Auto PO)
 						</Button>
 					)}
-					{canManage && order.status !== 'cancelled' && (
-						<>
-							<Button
-								size="small"
-								variant="outlined"
-								onClick={openTermsModal}
-								startIcon={<FuseSvgIcon size={15}>lucide:calendar-clock</FuseSvgIcon>}
-								sx={{ textTransform: 'none', fontWeight: 600 }}
-							>
-								{terms.length > 0 ? 'Edit Terms' : 'Payment Terms'}
-							</Button>
-							<Button
-								size="small"
-								variant="outlined"
-								color="success"
-								onClick={() => openPayModal()}
-								startIcon={<FuseSvgIcon size={15}>lucide:indian-rupee</FuseSvgIcon>}
-								sx={{ textTransform: 'none', fontWeight: 600 }}
-							>
-								Record Advance / Term Pay
-							</Button>
-						</>
+					{isAdmin && order.status !== 'cancelled' && (
+						<Button
+							size="small"
+							variant="outlined"
+							color="success"
+							onClick={() => openPayModal()}
+							startIcon={<FuseSvgIcon size={15}>lucide:indian-rupee</FuseSvgIcon>}
+							sx={{ textTransform: 'none', fontWeight: 600 }}
+						>
+							Record Advance
+						</Button>
 					)}
 				</Stack>
 			</Stack>
+
+			{/* Default External Warehouse (Job Worker) Details Box */}
+			<Paper
+				variant="outlined"
+				sx={{
+					p: 1.5,
+					mb: 2,
+					borderRadius: 2,
+					bgcolor: (t) =>
+						t.palette.mode === 'dark' ? 'rgba(245,158,11,0.06)' : 'rgba(245,158,11,0.04)',
+					borderColor: 'warning.light'
+				}}
+			>
+				<Stack
+					direction={{ xs: 'column', sm: 'row' }}
+					spacing={2}
+					justifyContent="space-between"
+					alignItems={{ xs: 'flex-start', sm: 'center' }}
+					flexWrap="wrap"
+				>
+					<Box>
+						<Typography
+							variant="caption"
+							color="text.secondary"
+							sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, display: 'block' }}
+						>
+							External Warehouse (Job Worker)
+						</Typography>
+						<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
+							Workshop Name: {order.warehouse_name || 'Not selected'}
+							{order.warehouse_code ? ` · Workshop ID: ${order.warehouse_code}` : ''}
+						</Typography>
+						<Typography
+							variant="caption"
+							color="text.secondary"
+							sx={{ display: 'block' }}
+						>
+							Contact Number: {order.warehouse_phone || 'Not set'}
+							{order.warehouse_contact_person ? ` (${order.warehouse_contact_person})` : ''}
+							{order.warehouse_address || order.warehouse_location
+								? ` · Address: ${order.warehouse_address || order.warehouse_location}`
+								: ''}
+						</Typography>
+					</Box>
+				</Stack>
+			</Paper>
 
 			{isLoading ? (
 				<Box sx={{ py: 3, textAlign: 'center' }}>
@@ -472,6 +507,15 @@ export function JobWorkOrderAccountsPanel({
 				</Box>
 			) : (
 				<Stack spacing={2.5}>
+					{Number(summary?.contract_total ?? 0) <= 0 &&
+						Number(summary?.po_total ?? 0) <= 0 &&
+						bills.length === 0 &&
+						payments.length === 0 && (
+							<Alert severity="info">
+								Initial payment summary is pending. Once Manager assigns the work type &amp; price (or
+								clicks <b>Raise PO</b>), the balance payment will be calculated and ready for approval.
+							</Alert>
+						)}
 					{/* 4 Accounts KPI Summary Boxes */}
 					<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
 						<Paper
@@ -859,136 +903,6 @@ export function JobWorkOrderAccountsPanel({
 							</TableContainer>
 						)}
 					</Box>
-
-					{/* Planned Multi-Term Payment Schedule */}
-					{terms.length > 0 && (
-						<Box>
-							<Typography
-								variant="subtitle2"
-								sx={{ fontWeight: 700, mb: 1 }}
-							>
-								Planned Payment Terms ({terms.length})
-							</Typography>
-							<TableContainer
-								component={Paper}
-								variant="outlined"
-								sx={{ borderRadius: 2 }}
-							>
-								<Table size="small">
-									<TableHead>
-										<TableRow>
-											<TableCell sx={{ fontWeight: 700 }}>Term</TableCell>
-											<TableCell
-												align="right"
-												sx={{ fontWeight: 700 }}
-											>
-												Split %
-											</TableCell>
-											<TableCell
-												align="right"
-												sx={{ fontWeight: 700 }}
-											>
-												Planned
-											</TableCell>
-											<TableCell
-												align="right"
-												sx={{ fontWeight: 700 }}
-											>
-												Paid
-											</TableCell>
-											<TableCell
-												align="right"
-												sx={{ fontWeight: 700 }}
-											>
-												Balance
-											</TableCell>
-											<TableCell sx={{ fontWeight: 700 }}>Due Date</TableCell>
-											<TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
-											<TableCell
-												align="right"
-												sx={{ fontWeight: 700 }}
-											>
-												Action
-											</TableCell>
-										</TableRow>
-									</TableHead>
-									<TableBody>
-										{terms.map((t) => {
-											const overdue = t.status !== 'paid' && isDateOverdue(t.due_date);
-											return (
-												<TableRow
-													key={t.id}
-													hover
-												>
-													<TableCell>
-														<b>{t.term_label}</b>
-														{t.notes && (
-															<Typography
-																variant="caption"
-																color="text.secondary"
-																sx={{ display: 'block' }}
-															>
-																{t.notes}
-															</Typography>
-														)}
-													</TableCell>
-													<TableCell align="right">{Number(t.percentage || 0)}%</TableCell>
-													<TableCell align="right">{fmtCurrency(t.planned_amount)}</TableCell>
-													<TableCell
-														align="right"
-														sx={{ color: 'success.main', fontWeight: 700 }}
-													>
-														{fmtCurrency(t.paid_amount)}
-													</TableCell>
-													<TableCell
-														align="right"
-														sx={{ fontWeight: 700 }}
-													>
-														{fmtCurrency(t.balance_amount)}
-													</TableCell>
-													<TableCell
-														sx={{
-															color: overdue ? 'error.main' : 'inherit',
-															fontWeight: overdue ? 700 : 400
-														}}
-													>
-														{fmtDate(t.due_date)}
-														{overdue ? ' !' : ''}
-													</TableCell>
-													<TableCell>
-														<Chip
-															size="small"
-															label={t.status_display}
-															color={
-																t.status === 'paid'
-																	? 'success'
-																	: t.status === 'partial'
-																		? 'warning'
-																		: 'default'
-															}
-														/>
-													</TableCell>
-													<TableCell align="right">
-														{canManage && t.status !== 'paid' && order.status !== 'cancelled' && (
-															<Button
-																size="small"
-																variant="outlined"
-																color="success"
-																onClick={() => openPayModal(t)}
-																sx={{ textTransform: 'none', py: 0.2, fontSize: 12 }}
-															>
-																Pay Term
-															</Button>
-														)}
-													</TableCell>
-												</TableRow>
-											);
-										})}
-									</TableBody>
-								</Table>
-							</TableContainer>
-						</Box>
-					)}
 
 					{/* Linked Bills Summary (if any) */}
 					{bills.length > 0 && (

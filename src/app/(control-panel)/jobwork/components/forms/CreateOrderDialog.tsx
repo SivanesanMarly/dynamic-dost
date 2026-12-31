@@ -518,7 +518,7 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 						variant="subtitle2"
 						sx={{ fontWeight: 700, mb: 0.5 }}
 					>
-						2. Allocate External Warehouse (Job Worker) &amp; Manager Follow-Up
+						2. Manager Follow-Up (Optional)
 					</Typography>
 					<Typography
 						variant="caption"
@@ -526,134 +526,42 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 						display="block"
 						sx={{ mb: 1.5 }}
 					>
-						Assign the External Warehouse (Job Worker) and Warehouse / In-House Manager right here. Client
-						names are automatically hidden from managers.
+						Assign an In-House Manager to follow up raw material dispatch, output receipt, and work type /
+						price settlement. Client names are automatically hidden from managers.
 					</Typography>
 
-					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 mb-3">
-						<Autocomplete
-							multiple
-							size="small"
-							loading={membersLoading}
-							noOptionsText="No company users found"
-							slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-							options={members}
-							value={warehouseMembers}
-							onChange={(_, val) => setWarehouseMembers(val)}
-							getOptionLabel={(o) => `${o.name} (@${o.username})`}
-							isOptionEqualToValue={(a, b) => a.id === b.id}
-							renderInput={(params) => (
-								<TextField
-									{...params}
-									label="Warehouse Manager (BOM Material Issue & DC)"
-									placeholder="Select warehouse manager..."
-									helperText="Follows up this order, issues BOM raw materials & prints DC"
+					<Autocomplete
+						multiple
+						size="small"
+						loading={membersLoading}
+						noOptionsText="No company users found"
+						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+						options={members}
+						value={managerMembers}
+						onChange={(_, val) => setManagerMembers(val)}
+						getOptionLabel={(o) => `${o.name} (@${o.username})`}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						renderInput={(params) => (
+							<TextField
+								{...params}
+								label="In-House Manager (Follow-Up, Output QC & Rate Settlement)"
+								placeholder="Select in-house manager..."
+								helperText="Once managed, manager sets work type & price and balance payment goes for approval"
+							/>
+						)}
+						renderTags={(val, getTagProps) =>
+							val.map((o, i) => (
+								<Chip
+									{...getTagProps({ index: i })}
+									key={o.id}
+									size="small"
+									color="primary"
+									variant="outlined"
+									label={`Mgr · ${o.name}`}
 								/>
-							)}
-							renderTags={(val, getTagProps) =>
-								val.map((o, i) => (
-									<Chip
-										{...getTagProps({ index: i })}
-										key={o.id}
-										size="small"
-										color="warning"
-										variant="outlined"
-										label={`WH · ${o.name}`}
-									/>
-								))
-							}
-						/>
-						<Autocomplete
-							multiple
-							size="small"
-							loading={membersLoading}
-							noOptionsText="No company users found"
-							slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-							options={members}
-							value={managerMembers}
-							onChange={(_, val) => setManagerMembers(val)}
-							getOptionLabel={(o) => `${o.name} (@${o.username})`}
-							isOptionEqualToValue={(a, b) => a.id === b.id}
-							renderInput={(params) => (
-								<TextField
-									{...params}
-									label="In-House Manager (Receive Output & Damaged/Missing QC)"
-									placeholder="Select in-house manager..."
-									helperText="Receives finished output & records damaged / missing pieces"
-								/>
-							)}
-							renderTags={(val, getTagProps) =>
-								val.map((o, i) => (
-									<Chip
-										{...getTagProps({ index: i })}
-										key={o.id}
-										size="small"
-										color="primary"
-										variant="outlined"
-										label={`Mgr · ${o.name}`}
-									/>
-								))
-							}
-						/>
-					</div>
-
-					<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-						<Autocomplete
-							size="small"
-							options={eligibleWorkers}
-							loading={workersLoading}
-							slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-							noOptionsText={
-								firstActiveRow
-									? `No active external warehouses (job workers) for "${firstActiveRow.name}"`
-									: 'No active external warehouses found'
-							}
-							getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.city ? ` (${o.city})` : ''}`}
-							isOptionEqualToValue={(a, b) => a.id === b.id}
-							value={eligibleWorkers.find((w) => w.id === initialWorkerId) ?? null}
-							onChange={(_, v) => setInitialWorkerId(v?.id ?? null)}
-							renderInput={(p) => (
-								<TextField
-									{...p}
-									label={`External Warehouse (Job Worker) — ${firstActiveRow?.name ?? 'Stage 1'}`}
-									placeholder="Optional — assign now..."
-									helperText="Auto-assigns external warehouse to first active stage"
-								/>
-							)}
-						/>
-						<Autocomplete
-							size="small"
-							disabled={!initialWorkerId}
-							options={eligibleTypes}
-							loading={typesLoading}
-							slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-							noOptionsText="No work types for this stage"
-							getOptionLabel={(o) => `${o.code} · ${o.name} (₹${fmtQty(o.default_rate, 2)})`}
-							isOptionEqualToValue={(a, b) => a.id === b.id}
-							value={eligibleTypes.find((t) => t.id === initialJobTypeId) ?? null}
-							onChange={(_, v) => setInitialJobTypeId(v?.id ?? null)}
-							renderInput={(p) => (
-								<TextField
-									{...p}
-									label="Job Work Type"
-									placeholder={initialWorkerId ? 'Pick work type...' : 'Select external warehouse first'}
-								/>
-							)}
-						/>
-						<TextField
-							size="small"
-							disabled={!initialWorkerId}
-							label="Worker Rate (₹ / unit)"
-							type="number"
-							value={initialRate}
-							onChange={(e) => {
-								setInitialRate(e.target.value);
-								setInitialRateSource('Manual override');
-							}}
-							helperText={initialRateSource || 'Auto-fills from Worker Rate'}
-							slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
-						/>
-					</div>
+							))
+						}
+					/>
 				</Box>
 			)}
 

@@ -43,6 +43,9 @@ export interface JobWorker {
 	bank_name?: string;
 	bank_account_number?: string;
 	bank_ifsc?: string;
+	warehouse?: number | null;
+	warehouse_code?: string | null;
+	warehouse_name?: string | null;
 	categories: number[];
 	category_names?: string[];
 	remarks?: string;
@@ -257,6 +260,8 @@ export interface JobWorkOrder {
 	force_reason: string;
 	forced_by_name: string | null;
 	forced_at: string | null;
+	is_highlighted?: boolean;
+	highlight_note?: string;
 	migrated_from_order: number | null;
 	migrated_from_order_number: string | null;
 	migrated_from_mode: JobWorkMode | '';

@@ -53,7 +53,13 @@ import {
 } from '../forms/OperationDialogs';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUpdateWarehouse } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
-import { useCancelJobWorkOrder, useJobWorkOrder, useUnskipStage } from '../../api/hooks/useJobWorkOrders';
+import {
+	useCancelJobWorkOrder,
+	useJobWorkOrder,
+	usePrepareExternalStage,
+	useToggleHighlightOrder,
+	useUnskipStage
+} from '../../api/hooks/useJobWorkOrders';
 import { useCancelAssignment } from '../../api/hooks/useJobWorkOperations';
 import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import { getErrorMessage } from '../../api/services/jobworkApi';
@@ -74,6 +80,8 @@ function JobWorkOrderDetailView() {
 	const unskip = useUnskipStage();
 	const cancel = useCancelJobWorkOrder();
 	const cancelAssign = useCancelAssignment();
+	const prepareExternal = usePrepareExternalStage();
+	const toggleHighlight = useToggleHighlightOrder();
 
 	const [dialog, setDialog] = useState<StageDialogMode>(null);
 	const [stage, setStage] = useState<JobWorkStage | null>(null);
@@ -133,6 +141,34 @@ function JobWorkOrderDetailView() {
 	const openStage = (d: StageDialogMode, s: JobWorkStage) => {
 		setStage(s);
 		setDialog(d);
+	};
+
+	const handleDirectExternalIssue = async (s: JobWorkStage) => {
+		try {
+			const updated = await prepareExternal.mutateAsync(s.id);
+			const updatedStage = updated.stages?.find((st) => st.id === s.id);
+			const assign =
+				updatedStage?.assignments?.find((a) => a.id === updated.assignment_id) ??
+				updatedStage?.assignments?.find((a) => a.status !== 'cancelled');
+			if (assign) {
+				setIssueTarget({ assignment: assign, sheet: updatedStage?.job_sheet ?? s.job_sheet });
+			}
+		} catch (e) {
+			enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
+		}
+	};
+
+	const handleToggleHighlight = async () => {
+		if (!order) return;
+		try {
+			const next = !order.is_highlighted;
+			await toggleHighlight.mutateAsync({ id: order.id, is_highlighted: next });
+			enqueueSnackbar(next ? 'Ongoing job work highlighted by Admin' : 'Highlight removed', {
+				variant: 'success'
+			});
+		} catch (e) {
+			enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
+		}
 	};
 
 	const doUnskip = async (s: JobWorkStage) => {
@@ -778,18 +814,41 @@ function JobWorkOrderDetailView() {
 									</Typography>
 									<JobWorkModeChip mode={order.job_work_mode} />
 								</Stack>
-								{!closed && perms.editOrder && activeStageForAssign && assignedWorkers.length === 0 && (
-									<Button
-										size="small"
-										variant="outlined"
-										color="warning"
-										onClick={() => openStage('assign', activeStageForAssign)}
-										startIcon={<FuseSvgIcon size={14}>lucide:user-plus</FuseSvgIcon>}
-										sx={{ textTransform: 'none', fontWeight: 600 }}
-									>
-										Assign External Warehouse (Job Worker)
-									</Button>
-								)}
+								<Stack
+									direction="row"
+									spacing={1}
+									alignItems="center"
+								>
+									{isAdmin && order.status !== 'cancelled' && (
+										<Button
+											size="small"
+											variant={order.is_highlighted ? 'contained' : 'outlined'}
+											color="warning"
+											onClick={handleToggleHighlight}
+											disabled={toggleHighlight.isPending}
+											startIcon={<FuseSvgIcon size={14}>lucide:star</FuseSvgIcon>}
+											sx={{ textTransform: 'none', fontWeight: 600 }}
+										>
+											{order.is_highlighted ? 'Highlighted Ongoing' : 'Highlight Ongoing'}
+										</Button>
+									)}
+									{order.job_work_mode !== 'external' &&
+										!closed &&
+										perms.editOrder &&
+										activeStageForAssign &&
+										assignedWorkers.length === 0 && (
+											<Button
+												size="small"
+												variant="outlined"
+												color="warning"
+												onClick={() => openStage('assign', activeStageForAssign)}
+												startIcon={<FuseSvgIcon size={14}>lucide:user-plus</FuseSvgIcon>}
+												sx={{ textTransform: 'none', fontWeight: 600 }}
+											>
+												Assign Operator
+											</Button>
+										)}
+								</Stack>
 							</Stack>
 
 							<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1033,11 +1092,16 @@ function JobWorkOrderDetailView() {
 					let detail = '';
 					let actionEl: React.ReactNode = null;
 
+					const isExt = order.job_work_mode === 'external';
 					if (order.status === 'completed') {
-						stepNum = 6;
-						headline = 'All stages finished — Ready for Worker Bill Passing';
-						detail = 'Review received quantities, deduct any shortages, and generate/pay Worker Bills.';
-						actionEl = (
+						stepNum = isExt ? 5 : 5;
+						headline = isExt
+							? 'All stages finished — Ready for PO & Balance Payment Approval'
+							: 'All In-House Production Stages Finished';
+						detail = isExt
+							? 'Review received quantities, damaged/missing deductions, and approve balance payment below.'
+							: 'All internal production stages are complete. Goods are ready in your in-house inventory.';
+						actionEl = isExt ? (
 							<Button
 								size="small"
 								variant="contained"
@@ -1049,46 +1113,83 @@ function JobWorkOrderDetailView() {
 							>
 								Go to Worker Bills
 							</Button>
-						);
+						) : null;
 					} else if (activeStage && activeAssigns.length === 0) {
-						stepNum = 2;
-						headline = `Next Step: Assign External Warehouse (Job Worker) to "${activeStage.category_name}"`;
-						detail =
-							'Optionally generate a Cutting Job Sheet first, then assign an external warehouse (job worker) to this active stage.';
-						actionEl = perms.editOrder ? (
-							<Stack
-								direction="row"
-								spacing={1}
-								flexWrap="wrap"
-								useFlexGap
-							>
-								{!activeStage.job_sheet && (
+						if (isExt) {
+							stepNum = 2;
+							headline = `Next Step: Issue Raw Materials (Outward DC) to ${order.warehouse_name || 'External Workshop'}`;
+							detail = `Dispatch raw materials from your in-house warehouse for "${activeStage.category_name}". Inventory deduction can be deferred until return reconciliation.`;
+							actionEl = perms.editOrder ? (
+								<Stack
+									direction="row"
+									spacing={1}
+									flexWrap="wrap"
+									useFlexGap
+								>
+									{!activeStage.job_sheet && (
+										<Button
+											size="small"
+											variant="outlined"
+											color="secondary"
+											onClick={() => openStage('sheet', activeStage)}
+											startIcon={<FuseSvgIcon size={15}>lucide:scissors</FuseSvgIcon>}
+											sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+										>
+											Cutting Sheet (optional)
+										</Button>
+									)}
 									<Button
 										size="small"
-										variant="outlined"
-										color="secondary"
-										onClick={() => openStage('sheet', activeStage)}
-										startIcon={<FuseSvgIcon size={15}>lucide:scissors</FuseSvgIcon>}
+										variant="contained"
+										disabled={prepareExternal.isPending}
+										onClick={() => handleDirectExternalIssue(activeStage)}
+										startIcon={<FuseSvgIcon size={15}>lucide:truck</FuseSvgIcon>}
 										sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
 									>
-										1. Cutting Sheet (optional)
+										{prepareExternal.isPending ? 'Preparing…' : 'Issue Material DC'}
 									</Button>
-								)}
-								<Button
-									size="small"
-									variant="contained"
-									onClick={() => openStage('assign', activeStage)}
-									startIcon={<FuseSvgIcon size={15}>lucide:user-plus</FuseSvgIcon>}
-									sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+								</Stack>
+							) : null;
+						} else {
+							stepNum = 2;
+							headline = `Next Step: Assign Operator to "${activeStage.category_name}"`;
+							detail =
+								'Optionally generate a Cutting Job Sheet first, then assign an internal operator to this active stage.';
+							actionEl = perms.editOrder ? (
+								<Stack
+									direction="row"
+									spacing={1}
+									flexWrap="wrap"
+									useFlexGap
 								>
-									Assign External WH Now
-								</Button>
-							</Stack>
-						) : null;
+									{!activeStage.job_sheet && (
+										<Button
+											size="small"
+											variant="outlined"
+											color="secondary"
+											onClick={() => openStage('sheet', activeStage)}
+											startIcon={<FuseSvgIcon size={15}>lucide:scissors</FuseSvgIcon>}
+											sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+										>
+											1. Cutting Sheet (optional)
+										</Button>
+									)}
+									<Button
+										size="small"
+										variant="contained"
+										onClick={() => openStage('assign', activeStage)}
+										startIcon={<FuseSvgIcon size={15}>lucide:user-plus</FuseSvgIcon>}
+										sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+									>
+										Assign Operator Now
+									</Button>
+								</Stack>
+							) : null;
+						}
 					} else if (activeStage && needsIssue) {
-						stepNum = 3;
+						stepNum = isExt ? 2 : 3;
 						headline = `Next Step: Issue Raw Materials (Outward DC) to ${needsIssue.worker_name}`;
-						detail = `Stage "${activeStage.category_name}" is assigned. Dispatch raw materials from a warehouse to deduct stock and generate an Outward DC.`;
+						detail = `Stage "${activeStage.category_name}" is ready. Dispatch raw materials from your in-house warehouse to generate an Outward DC.`;
 						actionEl = perms.editOrder ? (
 							<Button
 								size="small"
@@ -1101,9 +1202,9 @@ function JobWorkOrderDetailView() {
 							</Button>
 						) : null;
 					} else if (activeStage && needsReceive) {
-						stepNum = 4;
+						stepNum = isExt ? 3 : 4;
 						headline = `Next Step: Receive Output (Inward DC) from ${needsReceive.worker_name}`;
-						detail = `Materials have been issued for "${activeStage.category_name}". Record good, waste, and rejected output when the worker returns processed goods.`;
+						detail = `Materials have been issued for "${activeStage.category_name}". Record good, damaged, and missing output when processed goods return.`;
 						actionEl = perms.editOrder ? (
 							<Button
 								size="small"
@@ -1117,10 +1218,10 @@ function JobWorkOrderDetailView() {
 							</Button>
 						) : null;
 					} else if (activeStage && allReceived) {
-						stepNum = 5;
+						stepNum = isExt ? 4 : 5;
 						headline = `Next Step: Confirm "${activeStage.category_name}" Finished`;
 						detail =
-							'All worker assignments on this stage are received. Confirm completion to unlock the next production stage.';
+							'All outputs on this stage are received. Confirm completion to unlock the next production stage.';
 						actionEl = perms.confirmStage ? (
 							<Button
 								size="small"
@@ -1137,14 +1238,21 @@ function JobWorkOrderDetailView() {
 
 					if (!headline) return null;
 
-					const flowSteps = [
-						{ n: 1, label: 'Cutting Sheet' },
-						{ n: 2, label: 'Assign Worker' },
-						{ n: 3, label: 'Issue Material DC' },
-						{ n: 4, label: 'Receive Output DC' },
-						{ n: 5, label: 'Confirm Stage' },
-						{ n: 6, label: 'Worker Bill' }
-					];
+					const flowSteps = isExt
+						? [
+								{ n: 1, label: 'Cutting Sheet' },
+								{ n: 2, label: 'Issue Material DC' },
+								{ n: 3, label: 'Receive Output DC' },
+								{ n: 4, label: 'Confirm Stage' },
+								{ n: 5, label: 'PO & Payment' }
+							]
+						: [
+								{ n: 1, label: 'Cutting Sheet' },
+								{ n: 2, label: 'Assign Operator' },
+								{ n: 3, label: 'Issue Material' },
+								{ n: 4, label: 'Receive Output' },
+								{ n: 5, label: 'Confirm Stage' }
+							];
 
 					return (
 						<Paper
@@ -1223,12 +1331,13 @@ function JobWorkOrderDetailView() {
 					);
 				})()}
 
-			<Typography sx={{ fontWeight: 700, fontSize: 18, mt: 1 }}>Process Stages & Worker Execution</Typography>
+			<Typography sx={{ fontWeight: 700, fontSize: 18, mt: 1 }}>Process Stages & Execution</Typography>
 			<Stack spacing={1.5}>
 				{order.stages.map((s) => (
 					<StageCard
 						key={s.id}
 						stage={s}
+						isExternal={order.job_work_mode === 'external'}
 						orderClosed={closed}
 						canEdit={perms.editOrder}
 						canConfirm={perms.confirmStage}
@@ -1238,6 +1347,7 @@ function JobWorkOrderDetailView() {
 						onReopen={() => openStage('reopen', s)}
 						onUnskip={() => doUnskip(s)}
 						onAssignWorker={() => openStage('assign', s)}
+						onDirectIssue={() => handleDirectExternalIssue(s)}
 						onOpenJobSheet={() => openStage('sheet', s)}
 						onIssueMaterial={(a) => setIssueTarget({ assignment: a, sheet: s.job_sheet })}
 						onReceiveMaterial={(a) => setReceiveTarget(a)}
@@ -1246,116 +1356,19 @@ function JobWorkOrderDetailView() {
 				))}
 			</Stack>
 
-			{/* Linked Delivery Job Work Challans (Unified Bridge) */}
-			<Paper
-				variant="outlined"
-				sx={{ p: 2, borderRadius: 3 }}
-			>
-				<Stack
-					direction="row"
-					justifyContent="space-between"
-					alignItems="center"
-					flexWrap="wrap"
-					gap={1}
-					sx={{ mb: 1.5 }}
-				>
-					<Box>
-						<Typography sx={{ fontWeight: 700 }}>
-							Linked Delivery Job Work Challans ({deliveryChallans.length})
-						</Typography>
-						<Typography
-							variant="caption"
-							color="text.secondary"
-						>
-							External dispatch challans from the Delivery module linked to this job work order.
-						</Typography>
-					</Box>
-					{!closed && (
-						<Button
-							size="small"
-							variant="outlined"
-							component={Link}
-							to={`/apps/delivery/job-work?jobWorkOrder=${order.id}`}
-							startIcon={<FuseSvgIcon size={14}>lucide:truck</FuseSvgIcon>}
-							sx={{ textTransform: 'none' }}
-						>
-							Create / Link Delivery Challan
-						</Button>
-					)}
-				</Stack>
-				{deliveryChallans.length === 0 ? (
-					<Typography
-						variant="body2"
-						color="text.secondary"
-					>
-						No Delivery Job Work Challans linked yet.
-					</Typography>
-				) : (
-					<TableContainer>
-						<Table size="small">
-							<TableHead>
-								<TableRow>
-									<TableCell sx={{ fontWeight: 700 }}>DC Number</TableCell>
-									<TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
-									<TableCell sx={{ fontWeight: 700 }}>Supplier / Unit</TableCell>
-									<TableCell sx={{ fontWeight: 700 }}>Warehouse</TableCell>
-									<TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
-									<TableCell
-										align="right"
-										sx={{ fontWeight: 700 }}
-									>
-										Print
-									</TableCell>
-								</TableRow>
-							</TableHead>
-							<TableBody>
-								{deliveryChallans.map((dc) => (
-									<TableRow
-										key={dc.id}
-										hover
-									>
-										<TableCell>
-											<b>{dc.dc_number}</b>
-										</TableCell>
-										<TableCell>{fmtDate(dc.dc_date)}</TableCell>
-										<TableCell>{dc.supplier_name}</TableCell>
-										<TableCell>{dc.warehouse_name}</TableCell>
-										<TableCell>
-											<Chip
-												size="small"
-												label={dc.status}
-												variant="outlined"
-											/>
-										</TableCell>
-										<TableCell align="right">
-											<Button
-												size="small"
-												component={Link}
-												to={`/apps/delivery/job-work/${dc.id}/print`}
-												sx={{ textTransform: 'none' }}
-											>
-												Print DC
-											</Button>
-										</TableCell>
-									</TableRow>
-								))}
-							</TableBody>
-						</Table>
-					</TableContainer>
-				)}
-			</Paper>
-
-			<JobWorkOrderAccountsPanel
-				order={order}
-				canManage={perms.confirmStage || isAdmin}
-				isAdmin={isAdmin}
-				canRaisePo={
-					isAdmin ||
-					perms.editOrder ||
-					(order.my_allocation_roles ?? []).includes('manager') ||
-					(order.my_allocation_roles ?? []).includes('warehouse')
-				}
-			/>
+			{order.job_work_mode === 'external' && (
+				<JobWorkOrderAccountsPanel
+					order={order}
+					canManage={perms.confirmStage || isAdmin}
+					isAdmin={isAdmin}
+					canRaisePo={
+						isAdmin ||
+						perms.editOrder ||
+						(order.my_allocation_roles ?? []).includes('manager') ||
+						(order.my_allocation_roles ?? []).includes('warehouse')
+					}
+				/>
+			)}
 
 			<ReservationsPanel
 				orderId={order.id}
