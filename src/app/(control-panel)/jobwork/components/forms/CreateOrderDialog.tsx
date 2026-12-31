@@ -518,7 +518,7 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 						variant="subtitle2"
 						sx={{ fontWeight: 700, mb: 0.5 }}
 					>
-						2. Allocate Job Worker &amp; Manager Follow-Up (One-Step Handoff)
+						2. Allocate External Warehouse (Job Worker) &amp; Manager Follow-Up
 					</Typography>
 					<Typography
 						variant="caption"
@@ -526,8 +526,8 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 						display="block"
 						sx={{ mb: 1.5 }}
 					>
-						Assign the Job Worker and the Warehouse / In-House Manager right here. Client names are
-						automatically hidden from managers.
+						Assign the External Warehouse (Job Worker) and Warehouse / In-House Manager right here. Client
+						names are automatically hidden from managers.
 					</Typography>
 
 					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 mb-3">
@@ -605,8 +605,8 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 							slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 							noOptionsText={
 								firstActiveRow
-									? `No active workers for "${firstActiveRow.name}"`
-									: 'No active workers found'
+									? `No active external warehouses (job workers) for "${firstActiveRow.name}"`
+									: 'No active external warehouses found'
 							}
 							getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.city ? ` (${o.city})` : ''}`}
 							isOptionEqualToValue={(a, b) => a.id === b.id}
@@ -615,9 +615,9 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 							renderInput={(p) => (
 								<TextField
 									{...p}
-									label={`Allocate Job Worker (${firstActiveRow?.name ?? 'Stage 1'})`}
+									label={`External Warehouse (Job Worker) — ${firstActiveRow?.name ?? 'Stage 1'}`}
 									placeholder="Optional — assign now..."
-									helperText="Auto-assigns worker to first active stage"
+									helperText="Auto-assigns external warehouse to first active stage"
 								/>
 							)}
 						/>
@@ -636,7 +636,7 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 								<TextField
 									{...p}
 									label="Job Work Type"
-									placeholder={initialWorkerId ? 'Pick work type...' : 'Select worker first'}
+									placeholder={initialWorkerId ? 'Pick work type...' : 'Select external warehouse first'}
 								/>
 							)}
 						/>

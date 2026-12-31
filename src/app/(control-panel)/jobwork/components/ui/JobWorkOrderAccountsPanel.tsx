@@ -1407,7 +1407,7 @@ export function JobWorkOrderAccountsPanel({
 					<TextField
 						select
 						size="small"
-						label="Job Worker (optional)"
+						label="External Warehouse (Job Worker) (optional)"
 						value={payWorkerId}
 						onChange={(e) => setPayWorkerId(e.target.value ? Number(e.target.value) : '')}
 					>
@@ -1557,7 +1557,7 @@ export function JobWorkOrderAccountsPanel({
 					<TextField
 						select
 						size="small"
-						label="External Job Worker / Unit"
+						label="External Warehouse (Job Worker)"
 						value={poWorkerId}
 						onChange={(e) => setPoWorkerId(e.target.value ? Number(e.target.value) : '')}
 					>
@@ -1646,7 +1646,7 @@ export function JobWorkOrderAccountsPanel({
 					<TextField
 						select
 						size="small"
-						label="External Job Worker / Unit"
+						label="External Warehouse (Job Worker)"
 						value={dpWorkerId}
 						onChange={(e) => setDpWorkerId(e.target.value ? Number(e.target.value) : '')}
 					>
