@@ -18,10 +18,22 @@ type FormState = {
 	name: string;
 	code: string;
 	location: string;
+	address: string;
+	phone: string;
+	contact_person: string;
 	warehouse_type: WarehouseType;
 	is_active: boolean;
 };
-const EMPTY: FormState = { name: '', code: '', location: '', warehouse_type: 'internal', is_active: true };
+const EMPTY: FormState = {
+	name: '',
+	code: '',
+	location: '',
+	address: '',
+	phone: '',
+	contact_person: '',
+	warehouse_type: 'internal',
+	is_active: true
+};
 
 const WAREHOUSE_TYPE_META: Record<WarehouseType, { label: string; color: 'info' | 'warning' | 'default' }> = {
 	internal: { label: 'Internal', color: 'info' },
@@ -52,7 +64,10 @@ export default function WarehousesView() {
 		setForm({
 			name: row.name,
 			code: row.code,
-			location: row.location,
+			location: row.location || '',
+			address: row.address || '',
+			phone: row.phone || '',
+			contact_person: row.contact_person || '',
 			warehouse_type: row.warehouse_type ?? 'both',
 			is_active: row.is_active
 		});
@@ -76,29 +91,44 @@ export default function WarehousesView() {
 
 	const columns: MRT_ColumnDef<Warehouse>[] = [
 		{
-			accessorKey: 'code', header: 'Code', size: 110,
+			accessorKey: 'code', header: 'Code', size: 100,
 			Cell: ({ cell }) => (
 				<Typography variant="caption" fontFamily="monospace" fontWeight={700}>
 					{cell.getValue<string>()}
 				</Typography>
 			)
 		},
-		{ accessorKey: 'name', header: 'Name', size: 240 },
+		{ accessorKey: 'name', header: 'Warehouse Name', size: 200 },
 		{
-			accessorKey: 'warehouse_type', header: 'Type', size: 140,
+			accessorKey: 'warehouse_type', header: 'Type', size: 120,
 			Cell: ({ cell }) => {
 				const t = (cell.getValue<WarehouseType>() || 'both') as WarehouseType;
 				const meta = WAREHOUSE_TYPE_META[t] ?? WAREHOUSE_TYPE_META.both;
 				return <Chip label={meta.label} color={meta.color} size="small" sx={{ fontWeight: 700 }} />;
 			}
 		},
-		{ accessorKey: 'location', header: 'Location', size: 220 },
 		{
-			accessorKey: 'department_count', header: 'Departments', size: 120,
+			accessorKey: 'phone', header: 'Phone Number', size: 140,
+			Cell: ({ row }) => (
+				<Typography variant="body2">
+					{row.original.phone || '—'}
+				</Typography>
+			)
+		},
+		{
+			accessorKey: 'address', header: 'Address / Location', size: 240,
+			Cell: ({ row }) => (
+				<Typography variant="body2">
+					{row.original.address || row.original.location || '—'}
+				</Typography>
+			)
+		},
+		{
+			accessorKey: 'department_count', header: 'Departments', size: 110,
 			Cell: ({ cell }) => <Chip label={cell.getValue<number>() ?? 0} size="small" variant="outlined" />
 		},
 		{
-			accessorKey: 'is_active', header: 'Status', size: 100,
+			accessorKey: 'is_active', header: 'Status', size: 95,
 			Cell: ({ cell }) => (
 				<Chip
 					label={cell.getValue<boolean>() ? 'Active' : 'Inactive'}
@@ -151,7 +181,7 @@ export default function WarehousesView() {
 					<InventorySearchField
 						value={search}
 						onChange={(v) => { setSearch(v); setPage(0); }}
-						placeholder="Search warehouses…"
+						placeholder="Search warehouse, phone, address…"
 					/>
 					<TextField
 						select
@@ -223,7 +253,29 @@ export default function WarehousesView() {
 							<MenuItem value="both">General (Both Internal & External)</MenuItem>
 						</TextField>
 						<TextField
-							label="Location"
+							label="Phone Number"
+							value={form.phone}
+							onChange={(e) => setForm(f => ({ ...f, phone: e.target.value }))}
+							placeholder="e.g. +91 98422 12345"
+							fullWidth
+						/>
+						<TextField
+							label="Contact Person (optional)"
+							value={form.contact_person}
+							onChange={(e) => setForm(f => ({ ...f, contact_person: e.target.value }))}
+							fullWidth
+						/>
+						<TextField
+							label="Address"
+							value={form.address}
+							onChange={(e) => setForm(f => ({ ...f, address: e.target.value }))}
+							placeholder="Full street address, area, city, pincode"
+							multiline
+							minRows={2}
+							fullWidth
+						/>
+						<TextField
+							label="City / Short Location"
 							value={form.location}
 							onChange={(e) => setForm(f => ({ ...f, location: e.target.value }))}
 							fullWidth

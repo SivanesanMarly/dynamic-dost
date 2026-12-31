@@ -118,16 +118,17 @@ export function JobWorkOrderAccountsPanel({
 	const payments = accounts?.payments ?? [];
 	const openBills = bills.filter((b) => b.status === 'approved' || b.status === 'partially_paid');
 
-	// Infer default worker, qty & rate from order assignments or bills
-	const firstBreakdown = payableBreakdown[0];
+	// Infer default worker, qty & rate from order assignments, bills, or stage default rate
+	const firstAssignedRow = payableBreakdown.find((r) => !r.is_estimated_stage);
 	const defaultWorkerId =
 		bills[0]?.worker ??
-		firstBreakdown?.worker_id ??
+		firstAssignedRow?.worker_id ??
 		order.stages.flatMap((s) => s.assignments ?? []).find((a) => a.status !== 'cancelled')?.worker ??
 		'';
 	const totalGoodQty = payableBreakdown.reduce((s, r) => s + Number(r.good_qty || 0), 0);
 	const defaultPoQty = totalGoodQty > 0 ? totalGoodQty : Number(order.qty_for_job_work || 0);
-	const defaultPoRate = Number(firstBreakdown?.rate || 0);
+	const defaultPoRate =
+		Number(firstAssignedRow?.rate || 0) || Number(summary?.suggested_unit_rate || 0);
 
 	const openRaisePoModal = () => {
 		setPoWorkerId(defaultWorkerId);
@@ -490,8 +491,8 @@ export function JobWorkOrderAccountsPanel({
 								variant="caption"
 								color="text.secondary"
 							>
-								Est: {fmtCurrency(summary?.estimated_value ?? 0)} · Earned:{' '}
-								{fmtCurrency(summary?.earned_net_payable ?? 0)}
+								{summary?.rate_basis_label ? `${summary.rate_basis_label} · ` : ''}Est:{' '}
+								{fmtCurrency(summary?.estimated_value ?? 0)}
 							</Typography>
 						</Paper>
 						<Paper
@@ -642,7 +643,32 @@ export function JobWorkOrderAccountsPanel({
 												hover
 											>
 												<TableCell>
-													<b>{row.worker_name}</b> ({row.worker_code})
+													<Stack
+														direction="row"
+														spacing={0.75}
+														alignItems="center"
+														flexWrap="wrap"
+														useFlexGap
+													>
+														<b>{row.worker_name}</b>
+														{row.is_estimated_stage ? (
+															<Chip
+																size="small"
+																color="info"
+																variant="outlined"
+																label="Est. Default Rate"
+																sx={{ height: 18, fontSize: 10.5 }}
+															/>
+														) : (
+															<Typography
+																component="span"
+																variant="caption"
+																color="text.secondary"
+															>
+																({row.worker_code})
+															</Typography>
+														)}
+													</Stack>
 													<Typography
 														variant="caption"
 														color="text.secondary"
@@ -657,20 +683,31 @@ export function JobWorkOrderAccountsPanel({
 													{fmtQty(row.assigned_qty)} {row.uom_code}
 												</TableCell>
 												<TableCell align="right">
-													<Typography
-														component="span"
-														sx={{ fontWeight: 700, color: 'success.main', fontSize: 13 }}
-													>
-														{fmtQty(row.good_qty)}
-													</Typography>
-													{(row.damaged_qty > 0 || row.missing_qty > 0) && (
+													{row.is_estimated_stage ? (
 														<Typography
 															variant="caption"
-															color="error.main"
-															sx={{ display: 'block' }}
+															color="text.secondary"
 														>
-															Dmg: {fmtQty(row.damaged_qty)} · Miss: {fmtQty(row.missing_qty)}
+															Pending receipt
 														</Typography>
+													) : (
+														<>
+															<Typography
+																component="span"
+																sx={{ fontWeight: 700, color: 'success.main', fontSize: 13 }}
+															>
+																{fmtQty(row.good_qty)}
+															</Typography>
+															{(row.damaged_qty > 0 || row.missing_qty > 0) && (
+																<Typography
+																	variant="caption"
+																	color="error.main"
+																	sx={{ display: 'block' }}
+																>
+																	Dmg: {fmtQty(row.damaged_qty)} · Miss: {fmtQty(row.missing_qty)}
+																</Typography>
+															)}
+														</>
 													)}
 												</TableCell>
 												<TableCell align="right">
