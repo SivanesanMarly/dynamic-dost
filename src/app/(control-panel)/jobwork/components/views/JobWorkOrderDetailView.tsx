@@ -580,8 +580,8 @@ function JobWorkOrderDetailView() {
 							icon={<FuseSvgIcon size={13}>lucide:warehouse</FuseSvgIcon>}
 							label={
 								order.job_work_mode === 'external'
-									? `Workshop: ${order.warehouse_code} · ${order.warehouse_name}${order.warehouse_phone ? ` · ${order.warehouse_phone}` : ''}`
-									: `Warehouse: ${order.warehouse_code} · ${order.warehouse_name}`
+									? `Workshop: ${order.warehouse_name}${order.warehouse_code ? ` (${order.warehouse_code})` : ''}${order.warehouse_phone ? ` · ${order.warehouse_phone}` : ''}`
+									: `Warehouse: ${order.warehouse_name}${order.warehouse_code ? ` (${order.warehouse_code})` : ''}`
 							}
 							sx={{ fontWeight: 600 }}
 						/>
@@ -839,10 +839,21 @@ function JobWorkOrderDetailView() {
 									>
 										<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
 											{order.job_work_mode === 'external' ? 'Workshop Name:' : 'Warehouse Name:'}{' '}
-											{order.warehouse_name
-												? `${order.warehouse_code ? `${order.warehouse_code} · ` : ''}${order.warehouse_name}`
-												: 'Not selected yet'}
+											{order.warehouse_name || 'Not selected yet'}
 										</Typography>
+										{order.warehouse_code && (
+											<Typography
+												variant="body2"
+												sx={{ fontSize: 13 }}
+											>
+												<b>
+													{order.job_work_mode === 'external'
+														? 'Workshop ID:'
+														: 'Warehouse ID:'}
+												</b>{' '}
+												{order.warehouse_code}
+											</Typography>
+										)}
 										<Typography
 											variant="body2"
 											sx={{ fontSize: 13 }}
