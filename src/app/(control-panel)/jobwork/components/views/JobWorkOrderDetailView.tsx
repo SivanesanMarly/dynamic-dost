@@ -92,12 +92,14 @@ function JobWorkOrderDetailView() {
 	const [cancelOpen, setCancelOpen] = useState(false);
 	const [cancelReason, setCancelReason] = useState('');
 	const [whEditOpen, setWhEditOpen] = useState(false);
+	const [whName, setWhName] = useState('');
 	const [whAddress, setWhAddress] = useState('');
 	const [whPhone, setWhPhone] = useState('');
 	const [whContact, setWhContact] = useState('');
 
 	const openWhEdit = () => {
 		if (!order?.warehouse) return;
+		setWhName(order.warehouse_name || '');
 		setWhAddress(order.warehouse_address || order.warehouse_location || '');
 		setWhPhone(order.warehouse_phone || '');
 		setWhContact(order.warehouse_contact_person || '');
@@ -106,17 +108,22 @@ function JobWorkOrderDetailView() {
 
 	const saveWhInfo = async () => {
 		if (!order?.warehouse) return;
+		if (!whName.trim()) {
+			enqueueSnackbar('Workshop / warehouse name is required', { variant: 'warning' });
+			return;
+		}
 		try {
 			await updateWarehouse.mutateAsync({
 				id: order.warehouse,
 				data: {
+					name: whName.trim(),
 					address: whAddress.trim(),
 					phone: whPhone.trim(),
 					contact_person: whContact.trim()
 				}
 			});
 			await queryClient.invalidateQueries({ queryKey: ['jobwork', 'orders'] });
-			enqueueSnackbar('Warehouse address & phone updated', { variant: 'success' });
+			enqueueSnackbar('Workshop details updated', { variant: 'success' });
 			setWhEditOpen(false);
 		} catch (e) {
 			enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
@@ -571,7 +578,11 @@ function JobWorkOrderDetailView() {
 							}
 							variant="outlined"
 							icon={<FuseSvgIcon size={13}>lucide:warehouse</FuseSvgIcon>}
-							label={`Warehouse: ${order.warehouse_code} · ${order.warehouse_name}`}
+							label={
+								order.job_work_mode === 'external'
+									? `Workshop: ${order.warehouse_code} · ${order.warehouse_name}${order.warehouse_phone ? ` · ${order.warehouse_phone}` : ''}`
+									: `Warehouse: ${order.warehouse_code} · ${order.warehouse_name}`
+							}
 							sx={{ fontWeight: 600 }}
 						/>
 					)}
@@ -805,7 +816,7 @@ function JobWorkOrderDetailView() {
 											sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}
 										>
 											{order.job_work_mode === 'external'
-												? 'External Job Work Warehouse'
+												? 'External Job Work Workshop / Warehouse'
 												: 'Internal Warehouse / Department'}
 										</Typography>
 										{order.warehouse && (isAdmin || perms.editOrder) && (
@@ -816,7 +827,9 @@ function JobWorkOrderDetailView() {
 												startIcon={<FuseSvgIcon size={12}>lucide:pencil</FuseSvgIcon>}
 												sx={{ textTransform: 'none', py: 0, minHeight: 0, fontSize: 11.5 }}
 											>
-												Edit Address / Phone
+												{order.job_work_mode === 'external'
+													? 'Edit Workshop Info'
+													: 'Edit Warehouse Info'}
 											</Button>
 										)}
 									</Stack>
@@ -825,10 +838,26 @@ function JobWorkOrderDetailView() {
 										sx={{ mt: 0.6 }}
 									>
 										<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
-											Warehouse Name:{' '}
+											{order.job_work_mode === 'external' ? 'Workshop Name:' : 'Warehouse Name:'}{' '}
 											{order.warehouse_name
 												? `${order.warehouse_code ? `${order.warehouse_code} · ` : ''}${order.warehouse_name}`
-												: 'No warehouse selected yet'}
+												: 'Not selected yet'}
+										</Typography>
+										<Typography
+											variant="body2"
+											sx={{ fontSize: 13 }}
+										>
+											<b>Contact Number:</b>{' '}
+											{order.warehouse_phone || (
+												<Typography
+													component="span"
+													variant="caption"
+													color="text.secondary"
+												>
+													Not set
+												</Typography>
+											)}
+											{order.warehouse_contact_person ? ` (${order.warehouse_contact_person})` : ''}
 										</Typography>
 										<Typography
 											variant="body2"
@@ -844,22 +873,6 @@ function JobWorkOrderDetailView() {
 													Not set
 												</Typography>
 											)}
-										</Typography>
-										<Typography
-											variant="body2"
-											sx={{ fontSize: 13 }}
-										>
-											<b>Phone Number:</b>{' '}
-											{order.warehouse_phone || (
-												<Typography
-													component="span"
-													variant="caption"
-													color="text.secondary"
-												>
-													Not set
-												</Typography>
-											)}
-											{order.warehouse_contact_person ? ` (${order.warehouse_contact_person})` : ''}
 										</Typography>
 									</Stack>
 									<Stack
@@ -1466,8 +1479,8 @@ function JobWorkOrderDetailView() {
 
 			<FormDialog
 				open={whEditOpen}
-				title={`Warehouse Details — ${order.warehouse_code ? `${order.warehouse_code} · ` : ''}${order.warehouse_name ?? ''}`}
-				submitLabel="Save Warehouse Info"
+				title={`${order.job_work_mode === 'external' ? 'External Workshop' : 'Warehouse'} Details — ${order.warehouse_code ?? ''}`}
+				submitLabel="Save Details"
 				saving={updateWarehouse.isPending}
 				onClose={() => setWhEditOpen(false)}
 				onSubmit={saveWhInfo}
@@ -1475,7 +1488,15 @@ function JobWorkOrderDetailView() {
 			>
 				<TextField
 					size="small"
-					label="Phone Number"
+					required
+					label={order.job_work_mode === 'external' ? 'Workshop Name' : 'Warehouse Name'}
+					value={whName}
+					onChange={(e) => setWhName(e.target.value)}
+					placeholder="e.g. A1 Zipper Finishing Workshop"
+				/>
+				<TextField
+					size="small"
+					label="Contact Number"
 					value={whPhone}
 					onChange={(e) => setWhPhone(e.target.value)}
 					placeholder="e.g. +91 98422 12345"
@@ -1493,7 +1514,7 @@ function JobWorkOrderDetailView() {
 					minRows={2}
 					value={whAddress}
 					onChange={(e) => setWhAddress(e.target.value)}
-					placeholder="Full address of external warehouse"
+					placeholder="Full address of external workshop / warehouse"
 				/>
 			</FormDialog>
 		</PageShell>
