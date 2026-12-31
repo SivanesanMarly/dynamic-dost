@@ -216,8 +216,8 @@ export function AssignWorkerDialog({
 	return (
 		<FormDialog
 			open={open}
-			title={`Assign Worker — ${stage.category_name}`}
-			submitLabel="Assign worker"
+			title={`Assign External Warehouse (Job Worker) — ${stage.category_name}`}
+			submitLabel="Assign External Warehouse"
 			saving={create.isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
@@ -252,7 +252,7 @@ export function AssignWorkerDialog({
 						</Button>
 					}
 				>
-					No active job workers are mapped to stage “{stage.category_name}”. Map a worker to this category in
+					No active external warehouses (job workers) are mapped to stage “{stage.category_name}”. Add one in
 					Job Work Masters first.
 				</Alert>
 			)}
@@ -283,8 +283,8 @@ export function AssignWorkerDialog({
 				loading={workersLoading}
 				noOptionsText={
 					workersError
-						? 'Could not load workers — check Job Work permission'
-						: `No active workers mapped to "${stage.category_name}"`
+						? 'Could not load external warehouses — check Job Work permission'
+						: `No active external warehouses (job workers) for "${stage.category_name}"`
 				}
 				getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.city ? ` (${o.city})` : ''}`}
 				isOptionEqualToValue={(a, b) => a.id === b.id}
@@ -293,8 +293,8 @@ export function AssignWorkerDialog({
 				renderInput={(p) => (
 					<TextField
 						{...p}
-						label="Job Worker *"
-						placeholder="Search or pick a job worker..."
+						label="External Warehouse (Job Worker) *"
+						placeholder="Search or pick an external warehouse (job worker)..."
 					/>
 				)}
 			/>
@@ -553,8 +553,8 @@ export function QuickAssignWorkerDialog({
 	return (
 		<FormDialog
 			open={open}
-			title="Assign Job Worker"
-			submitLabel="Assign worker"
+			title="Assign External Warehouse (Job Worker)"
+			submitLabel="Assign External Warehouse"
 			saving={create.isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
@@ -605,7 +605,7 @@ export function QuickAssignWorkerDialog({
 					<Autocomplete
 						options={eligibleWorkers}
 						loading={workersLoading}
-						noOptionsText={`No active workers mapped to "${activeStage.category_name}"`}
+						noOptionsText={`No active external warehouses (job workers) for "${activeStage.category_name}"`}
 						getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.city ? ` (${o.city})` : ''}`}
 						isOptionEqualToValue={(a, b) => a.id === b.id}
 						value={eligibleWorkers.find((w) => w.id === workerId) ?? null}
@@ -613,8 +613,8 @@ export function QuickAssignWorkerDialog({
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label="2. Select Job Worker *"
-								placeholder="Pick a job worker..."
+								label="2. External Warehouse (Job Worker) *"
+								placeholder="Pick an external warehouse (job worker)..."
 							/>
 						)}
 					/>
@@ -2572,7 +2572,7 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label="Select Job Worker (with unbilled receipts) *"
+								label="Select External Warehouse (Job Worker) (with unbilled receipts) *"
 								placeholder="Pick a job worker to bill..."
 							/>
 						)}

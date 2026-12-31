@@ -773,8 +773,8 @@ function JobWorkOrderDetailView() {
 									</FuseSvgIcon>
 									<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
 										{order.job_work_mode === 'external'
-											? 'External Job Worker & Warehouse Details'
-											: 'Internal Warehouse & Job Work Unit Details'}
+											? 'External Warehouse (Job Worker) Details'
+											: 'Internal Warehouse & Production Unit Details'}
 									</Typography>
 									<JobWorkModeChip mode={order.job_work_mode} />
 								</Stack>
@@ -787,7 +787,7 @@ function JobWorkOrderDetailView() {
 										startIcon={<FuseSvgIcon size={14}>lucide:user-plus</FuseSvgIcon>}
 										sx={{ textTransform: 'none', fontWeight: 600 }}
 									>
-										Assign External Job Worker
+										Assign External Warehouse (Job Worker)
 									</Button>
 								)}
 							</Stack>
@@ -913,7 +913,7 @@ function JobWorkOrderDetailView() {
 										color="text.secondary"
 										sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}
 									>
-										Assigned Job Worker / External Unit ({assignedWorkers.length})
+										Assigned External Warehouse (Job Worker) ({assignedWorkers.length})
 									</Typography>
 									{assignedWorkers.length === 0 ? (
 										<Typography
@@ -921,7 +921,8 @@ function JobWorkOrderDetailView() {
 											color="text.secondary"
 											sx={{ mt: 0.5, fontSize: 13 }}
 										>
-											No job worker assigned yet. Assign a job worker on the active stage below to set rate & dispatch raw materials.
+											No external warehouse (job worker) assigned yet. Assign one on the active stage
+											below to set rate &amp; dispatch raw materials.
 										</Typography>
 									) : (
 										<Stack
@@ -1040,9 +1041,9 @@ function JobWorkOrderDetailView() {
 						);
 					} else if (activeStage && activeAssigns.length === 0) {
 						stepNum = 2;
-						headline = `Next Step: Assign a Job Worker to "${activeStage.category_name}"`;
+						headline = `Next Step: Assign External Warehouse (Job Worker) to "${activeStage.category_name}"`;
 						detail =
-							'Optionally generate a Cutting Job Sheet first, then assign one or more job workers to this active stage.';
+							'Optionally generate a Cutting Job Sheet first, then assign an external warehouse (job worker) to this active stage.';
 						actionEl = perms.editOrder ? (
 							<Stack
 								direction="row"
@@ -1069,7 +1070,7 @@ function JobWorkOrderDetailView() {
 									startIcon={<FuseSvgIcon size={15}>lucide:user-plus</FuseSvgIcon>}
 									sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
 								>
-									Assign Worker Now
+									Assign External WH Now
 								</Button>
 							</Stack>
 						) : null;

@@ -74,7 +74,11 @@ function WorkerForm({ open, initial, onClose }: Props) {
 	return (
 		<FormDialog
 			open={open}
-			title={form.id ? `Edit job worker ${form.worker_code ?? ''}` : 'Add job worker / external unit'}
+			title={
+				form.id
+					? `Edit External Warehouse (Job Worker) ${form.worker_code ?? ''}`
+					: 'Add External Warehouse (Job Worker)'
+			}
 			saving={isPending}
 			onClose={onClose}
 			onSubmit={submit}
@@ -82,12 +86,12 @@ function WorkerForm({ open, initial, onClose }: Props) {
 		>
 			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<TextField
-					label="Job worker / external warehouse name"
+					label="External Warehouse (Job Worker) Name"
 					required
 					{...text('name')}
 				/>
 				<TextField
-					label="Phone"
+					label="Contact Number"
 					required
 					{...text('phone')}
 				/>

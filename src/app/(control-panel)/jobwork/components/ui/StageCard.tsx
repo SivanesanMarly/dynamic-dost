@@ -240,7 +240,7 @@ function StageCard({
 									startIcon={<FuseSvgIcon size={14}>lucide:user-plus</FuseSvgIcon>}
 									sx={{ textTransform: 'none' }}
 								>
-									Assign worker
+									Assign External WH
 								</Button>
 								<Button
 									size="small"
