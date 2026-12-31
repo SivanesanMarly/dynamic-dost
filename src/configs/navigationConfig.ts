@@ -218,14 +218,6 @@ const navigationConfig: FuseNavItemType[] = [
 				url: '/apps/delivery/customer-dc',
 				end: true,
 				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
-			},
-			{
-				id: 'apps.delivery.job-work',
-				title: 'Job Work Challan',
-				type: 'item',
-				url: '/apps/delivery/job-work',
-				end: true,
-				auth: ['admin', 'perm:inventory.view', 'perm:jobwork.view']
 			}
 		]
 	},

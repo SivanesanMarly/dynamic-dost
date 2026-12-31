@@ -67,13 +67,11 @@ function BOMForm() {
 	const selectedItemId = watch('item');
 	const watchedItems = watch('bom_items');
 
-	const finishedProducts = useMemo(
-		() => products.filter((p) => p.product_type === 'finished' || p.product_type === 'semi'),
-		[products]
-	);
+	// Multi-type BOM: allow creating BOMs for ALL product/material types (Finished, Semi-Finished, Raw, Packing, etc.)
+	const finishedProducts = useMemo(() => products, [products]);
 	const rawProducts = useMemo(
-		() => products.filter((p) => ['raw', 'semi', 'packing'].includes(p.product_type || '')),
-		[products]
+		() => products.filter((p) => p.id !== selectedItemId),
+		[products, selectedItemId]
 	);
 
 	const selectedFinishedItem = useMemo(
@@ -204,8 +202,8 @@ function BOMForm() {
 				</Alert>
 			)}
 
-			{/* Finished Item */}
-			<FormSection title="1. Finished Zipper / Product">
+			{/* Target Item / Material (supports all types: Finished, Semi-Finished, Raw, Packing) */}
+			<FormSection title="1. Target Item / Material">
 				<div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
 					<Controller
 						name="item"
@@ -220,7 +218,7 @@ function BOMForm() {
 									field.onChange(v?.id ?? null);
 									setValue('item_variant', null);
 								}}
-								noOptionsText="No finished or semi-finished products found"
+								noOptionsText="No products or materials found"
 								renderOption={(props, option) => {
 									const { key, ...optionProps } = props as any;
 									return (
@@ -239,10 +237,10 @@ function BOMForm() {
 								renderInput={(params) => (
 									<TextField
 										{...params}
-										label="Finished Item *"
-										placeholder="Search finished zipper or item..."
+										label="Target Item / Material *"
+										placeholder="Search any material, semi-finished, or finished item..."
 										error={!!fieldState.error}
-										helperText={fieldState.error?.message || 'Only finished / semi-finished products are shown'}
+										helperText={fieldState.error?.message || 'Supports all material types (Finished, Semi-Finished, Raw, Packing)'}
 									/>
 								)}
 							/>

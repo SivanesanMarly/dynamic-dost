@@ -171,3 +171,20 @@ export const useUnskipStage = () => {
 	const invalidate = useInvalidate();
 	return useMutation({ mutationFn: (stageId: number) => api.unskipStage(stageId), onSuccess: invalidate });
 };
+
+export const usePrepareExternalStage = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: (stageId: number) => api.prepareExternalStage(stageId),
+		onSuccess: invalidate
+	});
+};
+
+export const useToggleHighlightOrder = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ id, is_highlighted, highlight_note }: { id: number; is_highlighted?: boolean; highlight_note?: string }) =>
+			api.toggleHighlight(id, { is_highlighted, highlight_note }),
+		onSuccess: invalidate
+	});
+};

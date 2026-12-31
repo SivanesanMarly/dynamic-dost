@@ -24,7 +24,11 @@ import { AllocateMembersDialog } from '../ui/AllocateMembersDialog';
 import { UpdateOrderStatusDialog } from '../ui/UpdateOrderStatusDialog';
 import { ForceOrderDialog } from '../forms/ForceOrderDialog';
 import MigrateOrderModeDialog from '../forms/MigrateOrderModeDialog';
-import { useJobWorkCompanyMembers, useJobWorkOrders } from '../../api/hooks/useJobWorkOrders';
+import {
+	useJobWorkCompanyMembers,
+	useJobWorkOrders,
+	useToggleHighlightOrder
+} from '../../api/hooks/useJobWorkOrders';
 import { useJobWorkDashboard } from '../../api/hooks/useJobWorkOperations';
 import { useErrorMessage, useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import SetupBanner from '../ui/SetupBanner';
@@ -71,6 +75,7 @@ function JobWorkOrdersView() {
 	);
 
 	const { data = [], isLoading, error } = useJobWorkOrders(queryParams);
+	const toggleHighlight = useToggleHighlightOrder();
 	const { data: dash } = useJobWorkDashboard({
 		date_from: dateRange.date_from || undefined,
 		date_to: dateRange.date_to || undefined,
@@ -81,6 +86,9 @@ function JobWorkOrdersView() {
 
 	const rows = useMemo(() => {
 		if (!status) return data;
+		if (status === 'highlighted') {
+			return data.filter((o) => Boolean(o.is_highlighted));
+		}
 		if (status === 'overdue') {
 			return data.filter(
 				(o) => (o.status === 'pending' || o.status === 'in_progress') && isDateOverdue(o.due_date)
@@ -104,6 +112,21 @@ function JobWorkOrdersView() {
 						flexWrap="wrap"
 						useFlexGap
 					>
+						{isAdmin && r.status !== 'cancelled' && (
+							<Tooltip title={r.is_highlighted ? 'Remove Admin Highlight' : 'Highlight Ongoing Job Work'}>
+								<IconButton
+									size="small"
+									color={r.is_highlighted ? 'warning' : 'default'}
+									onClick={(e) => {
+										e.stopPropagation();
+										toggleHighlight.mutate({ id: r.id, is_highlighted: !r.is_highlighted });
+									}}
+									sx={{ p: 0.25 }}
+								>
+									<FuseSvgIcon size={14}>lucide:star</FuseSvgIcon>
+								</IconButton>
+							</Tooltip>
+						)}
 						<Typography
 							component={Link}
 							to={`/apps/jobwork/orders/${r.id}`}
@@ -111,6 +134,15 @@ function JobWorkOrdersView() {
 						>
 							{r.order_number}
 						</Typography>
+						{r.is_highlighted && (
+							<Chip
+								size="small"
+								color="warning"
+								label="Highlighted"
+								icon={<FuseSvgIcon size={11}>lucide:star</FuseSvgIcon>}
+								sx={{ height: 20, fontSize: 10.5, fontWeight: 700 }}
+							/>
+						)}
 						<JobWorkModeChip mode={r.job_work_mode} />
 						{r.warehouse_code && (
 							<Chip
@@ -352,16 +384,6 @@ function JobWorkOrdersView() {
 					>
 						Operations & Bill Passing
 					</Button>
-					<Button
-						variant="outlined"
-						color="inherit"
-						component={Link}
-						to="/apps/delivery/job-work"
-						startIcon={<FuseSvgIcon size={15}>lucide:truck</FuseSvgIcon>}
-						sx={{ textTransform: 'none' }}
-					>
-						Delivery Challans
-					</Button>
 				</Stack>
 			}
 		>
@@ -507,6 +529,7 @@ function JobWorkOrdersView() {
 							sx={{ minWidth: 160, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
 						>
 							<MenuItem value="">All</MenuItem>
+							<MenuItem value="highlighted">Highlighted Ongoing</MenuItem>
 							<MenuItem value="overdue">Overdue Only</MenuItem>
 							<MenuItem value="forced">Forced Orders</MenuItem>
 							<MenuItem value="pending">Not started</MenuItem>

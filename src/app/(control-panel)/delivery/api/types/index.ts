@@ -108,6 +108,7 @@ export interface CustomerDeliveryChallan {
 	delivery_address_text?: string;
 	delivery_address_detail?: { id: number; name: string; city: string; state: string; text: string } | null;
 	status?: 'draft' | 'confirmed' | 'dispatched' | 'delivered' | 'cancelled';
+	dispatch_type?: 'own' | 'outside';
 	transport_name: string;
 	lr_number: string;
 	driver_name: string;

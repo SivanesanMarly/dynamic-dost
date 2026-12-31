@@ -40,6 +40,7 @@ type FormState = {
 	department: number | '';
 	customer: number | '';
 	delivery_address: number | '';
+	dispatch_type: 'own' | 'outside';
 	transport_name: string;
 	lr_number: string;
 	driver_name: string;
@@ -51,7 +52,7 @@ type FormState = {
 const today = new Date().toISOString().split('T')[0];
 const EMPTY_FORM: FormState = {
 	dc_date: today, warehouse: '', department: '', customer: '',
-	delivery_address: '', transport_name: '', lr_number: '',
+	delivery_address: '', dispatch_type: 'own', transport_name: '', lr_number: '',
 	driver_name: '', mbl_number: '', remarks: '', items: [],
 };
 
@@ -114,6 +115,7 @@ export default function CustomerDCFormView() {
 					department: challan.department ?? '',
 					customer: challan.customer,
 					delivery_address: challan.delivery_address ?? '',
+					dispatch_type: challan.dispatch_type === 'outside' ? 'outside' : 'own',
 					transport_name: challan.transport_name,
 					lr_number: challan.lr_number,
 					driver_name: challan.driver_name,
@@ -194,6 +196,7 @@ export default function CustomerDCFormView() {
 			department: form.department ? Number(form.department) : null,
 			customer: Number(form.customer),
 			delivery_address: form.delivery_address ? Number(form.delivery_address) : null,
+			dispatch_type: form.dispatch_type,
 			transport_name: form.transport_name,
 			lr_number: form.lr_number,
 			driver_name: form.driver_name,
@@ -604,9 +607,40 @@ export default function CustomerDCFormView() {
 					);
 				})}
 
-				{/* Transport */}
+				{/* Dispatch Mode & Transport */}
 				<Divider />
-				<Typography variant="subtitle2" fontWeight={600} color="text.secondary">Transport Details</Typography>
+				<Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1.5}>
+					<Box>
+						<Typography variant="subtitle2" fontWeight={700} color="text.primary">
+							Dispatch Mode &amp; Transport Details
+						</Typography>
+						<Typography variant="caption" color="text.secondary">
+							Choose Own (company vehicle / self delivery) or Outside (external transport / courier)
+						</Typography>
+					</Box>
+					<Stack direction="row" spacing={1}>
+						<Button
+							size="small"
+							variant={form.dispatch_type === 'own' ? 'contained' : 'outlined'}
+							color="info"
+							onClick={() => setForm(f => ({ ...f, dispatch_type: 'own' }))}
+							startIcon={<FuseSvgIcon size={14}>lucide:truck</FuseSvgIcon>}
+							sx={{ textTransform: 'none', fontWeight: 700, minWidth: 100 }}
+						>
+							Own
+						</Button>
+						<Button
+							size="small"
+							variant={form.dispatch_type === 'outside' ? 'contained' : 'outlined'}
+							color="warning"
+							onClick={() => setForm(f => ({ ...f, dispatch_type: 'outside' }))}
+							startIcon={<FuseSvgIcon size={14}>lucide:send</FuseSvgIcon>}
+							sx={{ textTransform: 'none', fontWeight: 700, minWidth: 100 }}
+						>
+							Outside
+						</Button>
+					</Stack>
+				</Stack>
 				<Stack direction="row" spacing={2}>
 					<TextField
 						label="Transport Name"

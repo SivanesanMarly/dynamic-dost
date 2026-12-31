@@ -23,6 +23,7 @@ import { JobWorkAssignment, JobWorkStage } from '../../api/types';
 
 type Props = {
 	stage: JobWorkStage;
+	isExternal?: boolean;
 	orderClosed: boolean;
 	canEdit: boolean;
 	canConfirm: boolean;
@@ -32,6 +33,7 @@ type Props = {
 	onEdit: () => void;
 	onReopen: () => void;
 	onAssignWorker: () => void;
+	onDirectIssue?: () => void;
 	onOpenJobSheet: () => void;
 	onIssueMaterial: (assignment: JobWorkAssignment) => void;
 	onReceiveMaterial: (assignment: JobWorkAssignment) => void;
@@ -48,6 +50,7 @@ const BORDER: Record<string, string> = {
 
 function StageCard({
 	stage,
+	isExternal = false,
 	orderClosed,
 	canEdit,
 	canConfirm,
@@ -57,6 +60,7 @@ function StageCard({
 	onEdit,
 	onReopen,
 	onAssignWorker,
+	onDirectIssue,
 	onOpenJobSheet,
 	onIssueMaterial,
 	onReceiveMaterial,
@@ -232,16 +236,31 @@ function StageCard({
 					>
 						{active && canEdit && (
 							<>
-								<Button
-									size="small"
-									variant="contained"
-									color="primary"
-									onClick={onAssignWorker}
-									startIcon={<FuseSvgIcon size={14}>lucide:user-plus</FuseSvgIcon>}
-									sx={{ textTransform: 'none' }}
-								>
-									Assign External WH
-								</Button>
+								{isExternal ? (
+									onDirectIssue && activeAssignments.length === 0 && (
+										<Button
+											size="small"
+											variant="contained"
+											color="primary"
+											onClick={onDirectIssue}
+											startIcon={<FuseSvgIcon size={14}>lucide:truck</FuseSvgIcon>}
+											sx={{ textTransform: 'none' }}
+										>
+											Issue Material DC
+										</Button>
+									)
+								) : (
+									<Button
+										size="small"
+										variant="contained"
+										color="primary"
+										onClick={onAssignWorker}
+										startIcon={<FuseSvgIcon size={14}>lucide:user-plus</FuseSvgIcon>}
+										sx={{ textTransform: 'none' }}
+									>
+										Assign Worker
+									</Button>
+								)}
 								<Button
 									size="small"
 									variant="outlined"
@@ -344,8 +363,18 @@ function StageCard({
 						variant="caption"
 						color="text.secondary"
 					>
-						No job worker assigned to <b>{stage.category_name}</b> yet. Click <b>Assign worker</b> to
-						allocate this stage and begin issuing raw materials.
+						{isExternal ? (
+							<>
+								Ready to dispatch raw materials for <b>{stage.category_name}</b>. Click{' '}
+								<b>Issue Material DC</b> to send materials from your in-house warehouse to the external
+								workshop.
+							</>
+						) : (
+							<>
+								No internal operator assigned to <b>{stage.category_name}</b> yet. Click{' '}
+								<b>Assign Worker</b> to allocate this stage and begin issuing raw materials.
+							</>
+						)}
 					</Typography>
 				</Box>
 			)}

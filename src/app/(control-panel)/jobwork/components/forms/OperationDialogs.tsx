@@ -746,19 +746,23 @@ export function IssueMaterialDialog({
 }) {
 	const navigate = useNavigate();
 	const assignmentMode = assignment?.job_work_mode === 'internal' ? 'internal' : assignment?.job_work_mode === 'external' ? 'external' : undefined;
+	// Materials are always provided from our own in-house warehouses — never check external warehouse stock
 	const {
 		data: rawWarehouses = [],
 		isLoading: warehousesLoading,
 		isError: warehousesError,
 		refetch: refetchWarehouses
-	} = useWarehousesMinimal(assignmentMode);
+	} = useWarehousesMinimal('internal');
 	const { data: rawProducts = [], isLoading: productsLoading, refetch: refetchProducts } = useProducts();
 	const { data: rawUoms = [], isLoading: uomsLoading, refetch: refetchUoms } = useUoms();
 	const { data: dcPage, isLoading: dcLoading } = useJobWorkDCPage({});
 	const create = useCreateIssue();
 
 	const warehouses = useMemo(
-		() => (Array.isArray(rawWarehouses) ? (rawWarehouses as WhOpt[]) : []),
+		() =>
+			Array.isArray(rawWarehouses)
+				? (rawWarehouses as WhOpt[]).filter((w) => w.warehouse_type !== 'external')
+				: [],
 		[rawWarehouses]
 	);
 	const products = useMemo(
@@ -786,34 +790,21 @@ export function IssueMaterialDialog({
 	const [deliveryChallanId, setDeliveryChallanId] = useState<number | null>(null);
 	const [remarks, setRemarks] = useState('');
 	const [lines, setLines] = useState<IssueLineForm[]>([{ ...EMPTY_ISSUE_LINE }]);
+	const [deferInventoryUpdate, setDeferInventoryUpdate] = useState(true);
 	const [formError, setFormError] = useState<string | null>(null);
 	const [postedIssue, setPostedIssue] = useState<{ id: number; issue_number: string; issue_date: string } | null>(
 		null
 	);
 
 	const pickDefaultWarehouse = (list: WhOpt[]) => {
-		if (assignment?.order_warehouse && list.some((w) => w.id === assignment.order_warehouse)) {
-			return assignment.order_warehouse;
-		}
-		if (assignmentMode === 'internal') {
-			return (
-				list.find((w) => w.code?.toUpperCase() === 'INT-RAW')?.id ??
-				list.find((w) => w.warehouse_type === 'internal')?.id ??
-				list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ??
-				list[0]?.id ??
-				null
-			);
-		}
-		if (assignmentMode === 'external') {
-			return (
-				list.find((w) => w.code?.toUpperCase() === 'EXT-HUB')?.id ??
-				list.find((w) => w.warehouse_type === 'external')?.id ??
-				list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ??
-				list[0]?.id ??
-				null
-			);
-		}
-		return list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ?? list[0]?.id ?? null;
+		// Always pick user's own internal warehouse (never external workshop)
+		return (
+			list.find((w) => w.code?.toUpperCase() === 'INT-RAW')?.id ??
+			list.find((w) => w.warehouse_type === 'internal')?.id ??
+			list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ??
+			list[0]?.id ??
+			null
+		);
 	};
 
 	const {
@@ -1147,11 +1138,12 @@ export function IssueMaterialDialog({
 		return totalReq > avail;
 	});
 	const adminForceActive = isAdmin && forceIssue;
+	const deferActive = assignmentMode === 'external' && deferInventoryUpdate;
 	const canSubmit = Boolean(
 		warehouseId &&
 			!stockLoading &&
 			validLines.length > 0 &&
-			(!hasInsufficientLine || (adminForceActive && forceReason.trim().length > 0))
+			(deferActive || !hasInsufficientLine || (adminForceActive && forceReason.trim().length > 0))
 	);
 
 	const submit = async () => {
@@ -1169,6 +1161,7 @@ export function IssueMaterialDialog({
 				driver_name: driverName,
 				delivery_challan: deliveryChallanId,
 				remarks,
+				...(deferActive ? { defer_inventory_update: true } : {}),
 				...(adminForceActive ? { force_issue: true, force_reason: forceReason.trim() } : {}),
 				lines: validLines.map((l) => ({
 					product: l.product!,
@@ -1180,9 +1173,11 @@ export function IssueMaterialDialog({
 				}))
 			});
 			enqueueSnackbar(
-				adminForceActive
-					? `Forced Material Issue DC ${created.issue_number} posted`
-					: `Outward Material Issue DC ${created.issue_number} posted & stock deducted`,
+				deferActive
+					? `Outward Material Issue DC ${created.issue_number} posted (inventory update deferred until return)`
+					: adminForceActive
+						? `Forced Material Issue DC ${created.issue_number} posted`
+						: `Outward Material Issue DC ${created.issue_number} posted & stock deducted`,
 				{ variant: 'success' }
 			);
 			setPostedIssue({
@@ -1285,14 +1280,9 @@ export function IssueMaterialDialog({
 					renderInput={(p) => (
 						<TextField
 							{...p}
-							label={
-								assignmentMode === 'internal'
-									? 'Source Internal Warehouse *'
-									: assignmentMode === 'external'
-										? 'Source External Warehouse *'
-										: 'Source Warehouse *'
-							}
-							placeholder="Choose warehouse..."
+							label="Issue From (Own In-House Warehouse) *"
+							placeholder="Choose your own warehouse..."
+							helperText="Materials are provided from your side — external warehouse stock is not checked"
 						/>
 					)}
 				/>
@@ -1311,6 +1301,38 @@ export function IssueMaterialDialog({
 					slotProps={{ inputLabel: { shrink: true } }}
 				/>
 			</div>
+
+			{assignmentMode === 'external' && (
+				<Box
+					sx={{
+						px: 1.5,
+						py: 0.75,
+						borderRadius: 2,
+						border: '1px solid',
+						borderColor: deferInventoryUpdate ? 'info.main' : 'divider',
+						bgcolor: deferInventoryUpdate ? 'rgba(14,165,233,0.06)' : 'transparent'
+					}}
+				>
+					<FormControlLabel
+						control={
+							<Checkbox
+								size="small"
+								checked={deferInventoryUpdate}
+								onChange={(e) => setDeferInventoryUpdate(e.target.checked)}
+							/>
+						}
+						label={
+							<Typography
+								variant="body2"
+								sx={{ fontWeight: 600 }}
+							>
+								Defer inventory stock update until challan return / GRN reconciliation (External Job
+								Work)
+							</Typography>
+						}
+					/>
+				</Box>
+			)}
 
 			{isAdmin && (
 				<Box
