@@ -136,6 +136,29 @@ export interface PaymentTermInput {
 	notes?: string;
 }
 
+export interface RaiseJobWorkPoPayload {
+	worker?: number | null;
+	supplier?: number | null;
+	quantity?: string | number | null;
+	rate?: string | number | null;
+	expected_delivery?: string | null;
+	remarks?: string;
+}
+
+export interface AdminDirectPayPayload {
+	worker?: number | null;
+	supplier?: number | null;
+	amount?: string | number | null;
+	tds_amount?: string | number;
+	quantity?: string | number | null;
+	rate?: string | number | null;
+	payment_date?: string;
+	payment_mode?: string;
+	payment_reference?: string;
+	term_label?: string;
+	remarks?: string;
+}
+
 export const jobworkOperationsApi = {
 	dashboard: (params?: QueryParams): Promise<JobWorkDashboard> =>
 		api.get('jobwork/dashboard/', { searchParams: cleanParams(params) }).json(),
@@ -148,6 +171,12 @@ export const jobworkOperationsApi = {
 
 	saveOrderPaymentTerms: (orderId: number, terms: PaymentTermInput[]): Promise<JobWorkOrderAccounts> =>
 		api.post(`jobwork/orders/${orderId}/payment-terms/`, { json: { terms } }).json(),
+
+	raiseOrderPo: (orderId: number, payload: RaiseJobWorkPoPayload): Promise<JobWorkOrderAccounts> =>
+		api.post(`jobwork/orders/${orderId}/raise-po/`, { json: payload }).json(),
+
+	adminDirectPay: (orderId: number, payload: AdminDirectPayPayload): Promise<JobWorkOrderAccounts> =>
+		api.post(`jobwork/orders/${orderId}/direct-pay/`, { json: payload }).json(),
 
 	list: <T>(resource: Resource, params?: QueryParams): Promise<T[]> =>
 		api.get(url(resource), { searchParams: cleanParams(params) }).json(),

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Autocomplete, Chip, FormControlLabel, Switch, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Chip, FormControlLabel, Switch, TextField } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import FormDialog from '../ui/FormDialog';
 import { useJobWorkCategories, useSaveJobWorker } from '../../api/hooks/useJobWork';
@@ -74,27 +74,17 @@ function WorkerForm({ open, initial, onClose }: Props) {
 	return (
 		<FormDialog
 			open={open}
-			title={form.id ? `Edit job worker ${form.worker_code ?? ''}` : 'Add job worker'}
+			title={form.id ? `Edit job worker ${form.worker_code ?? ''}` : 'Add job worker / external unit'}
 			saving={isPending}
 			onClose={onClose}
 			onSubmit={submit}
-			maxWidth="md"
+			maxWidth="sm"
 		>
-			<Typography
-				variant="subtitle2"
-				color="text.secondary"
-			>
-				Basic details
-			</Typography>
 			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<TextField
-					label="Worker / firm name"
+					label="Job worker / external warehouse name"
 					required
 					{...text('name')}
-				/>
-				<TextField
-					label="Contact person"
-					{...text('contact_person')}
 				/>
 				<TextField
 					label="Phone"
@@ -102,15 +92,25 @@ function WorkerForm({ open, initial, onClose }: Props) {
 					{...text('phone')}
 				/>
 				<TextField
-					label="Alternate phone"
-					{...text('alternate_phone')}
+					label="Contact person"
+					{...text('contact_person')}
 				/>
 				<TextField
-					label="Email"
-					type="email"
-					{...text('email')}
+					label="City / Location"
+					{...text('city')}
+				/>
+				<TextField
+					label="GST number (optional)"
+					{...text('gst_number')}
 				/>
 			</div>
+
+			<TextField
+				label="Address"
+				multiline
+				minRows={2}
+				{...text('address')}
+			/>
 
 			{categoriesError && (
 				<Alert severity="error">
@@ -122,7 +122,11 @@ function WorkerForm({ open, initial, onClose }: Props) {
 				multiple
 				options={categories}
 				loading={categoriesLoading}
-				noOptionsText={categoriesError ? 'Could not load categories — check Job Work permission' : 'No categories found — run Job Work setup first'}
+				noOptionsText={
+					categoriesError
+						? 'Could not load categories — check Job Work permission'
+						: 'No categories found — run Job Work setup first'
+				}
 				getOptionLabel={(o) => o.name}
 				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={categories.filter((c) => form.categories.includes(c.id!))}
@@ -148,74 +152,12 @@ function WorkerForm({ open, initial, onClose }: Props) {
 				renderInput={(p) => (
 					<TextField
 						{...p}
-						label="Can do (categories)"
-						helperText="Which stages this worker is able to do"
+						label="Work stages (optional)"
+						helperText="Leave empty to allow this job worker for all stages"
 					/>
 				)}
 			/>
 
-			<Typography
-				variant="subtitle2"
-				color="text.secondary"
-			>
-				Address
-			</Typography>
-			<TextField
-				label="Address"
-				multiline
-				minRows={2}
-				{...text('address')}
-			/>
-			<div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-				<TextField
-					label="City"
-					{...text('city')}
-				/>
-				<TextField
-					label="State"
-					{...text('state')}
-				/>
-				<TextField
-					label="Pincode"
-					{...text('pincode')}
-				/>
-			</div>
-
-			<Typography
-				variant="subtitle2"
-				color="text.secondary"
-			>
-				Tax & bank
-			</Typography>
-			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<TextField
-					label="GST number"
-					{...text('gst_number')}
-				/>
-				<TextField
-					label="PAN number"
-					{...text('pan_number')}
-				/>
-				<TextField
-					label="Bank name"
-					{...text('bank_name')}
-				/>
-				<TextField
-					label="Account number"
-					{...text('bank_account_number')}
-				/>
-				<TextField
-					label="IFSC"
-					{...text('bank_ifsc')}
-				/>
-			</div>
-
-			<TextField
-				label="Remarks"
-				multiline
-				minRows={2}
-				{...text('remarks')}
-			/>
 			<FormControlLabel
 				control={
 					<Switch

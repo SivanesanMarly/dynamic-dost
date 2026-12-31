@@ -113,7 +113,11 @@ export function AssignWorkerDialog({
 	const eligibleWorkers = useMemo(
 		() =>
 			allWorkers.filter(
-				(w) => w.is_active && (!stageCategoryId || (w.categories ?? []).includes(stageCategoryId))
+				(w) =>
+					w.is_active &&
+					(!stageCategoryId ||
+						!(w.categories && w.categories.length) ||
+						w.categories.includes(stageCategoryId))
 			),
 		[allWorkers, stageCategoryId]
 	);
@@ -430,7 +434,11 @@ export function QuickAssignWorkerDialog({
 	const eligibleWorkers = useMemo(
 		() =>
 			activeStage
-				? allWorkers.filter((w) => w.is_active && (w.categories ?? []).includes(activeStage.category))
+				? allWorkers.filter(
+						(w) =>
+							w.is_active &&
+							(!(w.categories && w.categories.length) || w.categories.includes(activeStage.category))
+					)
 				: [],
 		[allWorkers, activeStage]
 	);

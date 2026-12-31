@@ -690,6 +690,222 @@ function JobWorkOrderDetailView() {
 						/>
 					)}
 				</div>
+
+				{/* External Job Worker & Warehouse Details — always visible to BOTH Admin & Manager */}
+				{(() => {
+					const assignedWorkers = order.assigned_workers_detail ?? [];
+					const activeStageForAssign = order.stages.find(
+						(s) => s.status === 'ready' || s.status === 'in_progress'
+					);
+					return (
+						<Box
+							sx={{
+								mt: 2.5,
+								pt: 2,
+								borderTop: '1px dashed',
+								borderColor: 'divider'
+							}}
+						>
+							<Stack
+								direction="row"
+								justifyContent="space-between"
+								alignItems="center"
+								flexWrap="wrap"
+								gap={1}
+								sx={{ mb: 1.5 }}
+							>
+								<Stack
+									direction="row"
+									spacing={1}
+									alignItems="center"
+								>
+									<FuseSvgIcon
+										size={17}
+										color="warning"
+									>
+										lucide:building-2
+									</FuseSvgIcon>
+									<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
+										{order.job_work_mode === 'external'
+											? 'External Job Worker & Warehouse Details'
+											: 'Internal Warehouse & Job Work Unit Details'}
+									</Typography>
+									<JobWorkModeChip mode={order.job_work_mode} />
+								</Stack>
+								{!closed && perms.editOrder && activeStageForAssign && assignedWorkers.length === 0 && (
+									<Button
+										size="small"
+										variant="outlined"
+										color="warning"
+										onClick={() => openStage('assign', activeStageForAssign)}
+										startIcon={<FuseSvgIcon size={14}>lucide:user-plus</FuseSvgIcon>}
+										sx={{ textTransform: 'none', fontWeight: 600 }}
+									>
+										Assign External Job Worker
+									</Button>
+								)}
+							</Stack>
+
+							<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+								{/* Warehouse Card */}
+								<Paper
+									variant="outlined"
+									sx={{
+										p: 1.5,
+										borderRadius: 2,
+										bgcolor: (t) =>
+											t.palette.mode === 'dark' ? 'rgba(245,158,11,0.06)' : 'rgba(245,158,11,0.04)',
+										borderColor: 'warning.light'
+									}}
+								>
+									<Typography
+										variant="caption"
+										color="text.secondary"
+										sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}
+									>
+										{order.job_work_mode === 'external'
+											? 'External Job Work Warehouse'
+											: 'Internal Warehouse / Department'}
+									</Typography>
+									<Typography sx={{ fontWeight: 700, fontSize: 14, mt: 0.4 }}>
+										{order.warehouse_name
+											? `${order.warehouse_code ? `${order.warehouse_code} · ` : ''}${order.warehouse_name}`
+											: 'No warehouse selected yet'}
+									</Typography>
+									<Stack
+										direction="row"
+										spacing={1}
+										flexWrap="wrap"
+										useFlexGap
+										sx={{ mt: 0.5 }}
+									>
+										{order.warehouse_type_display && (
+											<Chip
+												size="small"
+												color={order.warehouse_type === 'external' ? 'warning' : 'info'}
+												variant="outlined"
+												label={order.warehouse_type_display}
+												sx={{ height: 20, fontSize: 11 }}
+											/>
+										)}
+										{order.department_name && (
+											<Chip
+												size="small"
+												color="success"
+												variant="outlined"
+												label={`Dept: ${order.department_name}`}
+												sx={{ height: 20, fontSize: 11 }}
+											/>
+										)}
+									</Stack>
+									{order.warehouse_location && (
+										<Typography
+											variant="caption"
+											color="text.secondary"
+											sx={{ display: 'block', mt: 0.5 }}
+										>
+											Location: {order.warehouse_location}
+										</Typography>
+									)}
+								</Paper>
+
+								{/* External Job Worker(s) Card */}
+								<Paper
+									variant="outlined"
+									sx={{ p: 1.5, borderRadius: 2 }}
+								>
+									<Typography
+										variant="caption"
+										color="text.secondary"
+										sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}
+									>
+										Assigned Job Worker / External Unit ({assignedWorkers.length})
+									</Typography>
+									{assignedWorkers.length === 0 ? (
+										<Typography
+											variant="body2"
+											color="text.secondary"
+											sx={{ mt: 0.5, fontSize: 13 }}
+										>
+											No job worker assigned yet. Assign a job worker on the active stage below to set rate & dispatch raw materials.
+										</Typography>
+									) : (
+										<Stack
+											spacing={1}
+											sx={{ mt: 0.6 }}
+										>
+											{assignedWorkers.map((w) => (
+												<Box
+													key={w.assignment_id}
+													sx={{
+														pb: assignedWorkers.length > 1 ? 0.75 : 0,
+														borderBottom: assignedWorkers.length > 1 ? '1px solid' : 'none',
+														borderColor: 'divider'
+													}}
+												>
+													<Stack
+														direction="row"
+														justifyContent="space-between"
+														alignItems="center"
+														flexWrap="wrap"
+														gap={0.5}
+													>
+														<Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>
+															{w.name}{' '}
+															<Typography
+																component="span"
+																variant="caption"
+																color="text.secondary"
+															>
+																({w.worker_code})
+															</Typography>
+														</Typography>
+														<Chip
+															size="small"
+															variant="outlined"
+															color="primary"
+															label={`${w.stage_name}${w.job_type_name ? ` · ${w.job_type_name}` : ''}`}
+															sx={{ height: 20, fontSize: 11 }}
+														/>
+													</Stack>
+													<Typography
+														variant="caption"
+														color="text.secondary"
+														sx={{ display: 'block', mt: 0.25 }}
+													>
+														{[
+															w.contact_person ? `Contact: ${w.contact_person}` : null,
+															w.phone ? `Ph: ${w.phone}` : null,
+															w.city || w.address ? `Location: ${[w.address, w.city].filter(Boolean).join(', ')}` : null,
+															w.gst_number ? `GST: ${w.gst_number}` : null
+														]
+															.filter(Boolean)
+															.join(' · ') || 'No contact details recorded'}
+													</Typography>
+													<Typography
+														variant="caption"
+														sx={{ display: 'block', mt: 0.25, fontWeight: 600 }}
+													>
+														Qty: {fmtQty(w.assigned_qty)} {order.uom_code} · Rate: ₹
+														{Number(w.rate || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} /{' '}
+														{order.uom_code} · Est. Payable:{' '}
+														<b>
+															₹
+															{Number(w.estimated_cost || 0).toLocaleString('en-IN', {
+																minimumFractionDigits: 2,
+																maximumFractionDigits: 2
+															})}
+														</b>
+													</Typography>
+												</Box>
+											))}
+										</Stack>
+									)}
+								</Paper>
+							</div>
+						</Box>
+					);
+				})()}
 			</Paper>
 
 			{/* Guided Next-Step Action Banner so clients & operators never get confused */}
@@ -1026,6 +1242,13 @@ function JobWorkOrderDetailView() {
 			<JobWorkOrderAccountsPanel
 				order={order}
 				canManage={perms.confirmStage || isAdmin}
+				isAdmin={isAdmin}
+				canRaisePo={
+					isAdmin ||
+					perms.editOrder ||
+					(order.my_allocation_roles ?? []).includes('manager') ||
+					(order.my_allocation_roles ?? []).includes('warehouse')
+				}
 			/>
 
 			<ReservationsPanel

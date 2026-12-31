@@ -90,7 +90,7 @@ function WorkersTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }
 	const columns: MasterColumn<JobWorker>[] = [
 		{ header: 'Code', render: (r) => r.worker_code, width: 110 },
 		{
-			header: 'Worker',
+			header: 'Job Worker / External Unit',
 			render: (r) => (
 				<Two
 					main={r.name}
@@ -99,10 +99,18 @@ function WorkersTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }
 			)
 		},
 		{ header: 'Phone', render: (r) => r.phone },
-		{ header: 'City', render: (r) => r.city || '—' },
+		{
+			header: 'Location / Address',
+			render: (r) => (
+				<Two
+					main={r.city || '—'}
+					sub={r.address}
+				/>
+			)
+		},
 		{ header: 'GST', render: (r) => r.gst_number || '—' },
 		{
-			header: 'Can do',
+			header: 'Stages',
 			render: (r) => (
 				<Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
 					{(r.category_names ?? []).length
@@ -114,11 +122,10 @@ function WorkersTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }
 									variant="outlined"
 								/>
 							))
-						: '—'}
+						: 'All stages'}
 				</Box>
 			)
 		},
-		{ header: 'Added On', render: (r) => fmtDate(r.created_at) },
 		{ header: 'Status', render: (r) => <StatusChip active={r.is_active} /> }
 	];
 

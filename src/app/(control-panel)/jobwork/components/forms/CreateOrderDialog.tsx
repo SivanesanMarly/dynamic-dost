@@ -118,7 +118,11 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 	const eligibleWorkers = useMemo(() => {
 		const list = Array.isArray(rawWorkers) ? rawWorkers : [];
 		return list.filter(
-			(w) => w.is_active && (!firstStageCategoryId || (w.categories ?? []).includes(firstStageCategoryId))
+			(w) =>
+				w.is_active &&
+				(!firstStageCategoryId ||
+					!(w.categories && w.categories.length) ||
+					w.categories.includes(firstStageCategoryId))
 		);
 	}, [rawWorkers, firstStageCategoryId]);
 

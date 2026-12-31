@@ -183,6 +183,24 @@ export interface MigrateJobWorkModeResult {
 	migration_type: 'switch' | 'split';
 }
 
+export interface JobWorkAssignedWorkerRef {
+	assignment_id: number;
+	worker_id: number;
+	worker_code: string;
+	name: string;
+	contact_person: string;
+	phone: string;
+	address: string;
+	city: string;
+	gst_number: string;
+	stage_name: string;
+	job_type_name: string;
+	assigned_qty: number;
+	rate: number;
+	estimated_cost: number;
+	status: string;
+}
+
 export interface JobWorkOrder {
 	id: number;
 	order_number: string;
@@ -191,10 +209,12 @@ export interface JobWorkOrder {
 	warehouse?: number | null;
 	warehouse_name?: string | null;
 	warehouse_code?: string | null;
+	warehouse_location?: string;
 	warehouse_type?: 'internal' | 'external' | 'both' | null;
 	warehouse_type_display?: string | null;
 	department: number | null;
 	department_name: string | null;
+	assigned_workers_detail?: JobWorkAssignedWorkerRef[];
 	order_date: string;
 	sales_order: number | null;
 	sales_order_number: string | null;
@@ -728,12 +748,57 @@ export interface JobWorkPayment {
 	created_at: string;
 }
 
+export interface JobWorkPayableBreakdownRow {
+	assignment_id: number;
+	stage_name: string;
+	worker_id: number;
+	worker_name: string;
+	worker_code: string;
+	worker_phone: string;
+	worker_city: string;
+	job_type_name: string;
+	uom_code: string;
+	assigned_qty: number;
+	good_qty: number;
+	damaged_qty: number;
+	missing_qty: number;
+	rate: number;
+	estimated_amount: number;
+	earned_gross: number;
+	deductions: number;
+	earned_net: number;
+	unbilled_receipts_count: number;
+	status: string;
+}
+
+export interface JobWorkLinkedPO {
+	id: number;
+	order_number: string;
+	status: string;
+	status_display: string;
+	order_date: string | null;
+	expected_delivery: string | null;
+	supplier: number | null;
+	supplier_name: string;
+	total_qty: number;
+	total_amount: number;
+	grand_total: number;
+	remarks: string;
+	approval_remarks: string;
+	created_by_name: string | null;
+	approved_by_name: string | null;
+	approved_at: string | null;
+}
+
 export interface JobWorkOrderAccounts {
 	order_id: number;
 	order_number: string;
 	job_work_mode: JobWorkMode;
 	summary: {
 		estimated_value: number;
+		earned_gross?: number;
+		earned_net_payable?: number;
+		po_total?: number;
 		planned_terms_total: number;
 		billed_gross: number;
 		shortage_deductions: number;
@@ -748,6 +813,11 @@ export interface JobWorkOrderAccounts {
 		bill_balance_due: number;
 		payment_progress_pct: number;
 	};
+	payable_breakdown?: JobWorkPayableBreakdownRow[];
+	purchase_orders?: JobWorkLinkedPO[];
+	purchase_order?: JobWorkLinkedPO;
+	po_auto_created?: boolean;
+	payment?: JobWorkPayment;
 	terms: JobWorkPaymentTerm[];
 	bills: JobWorkBill[];
 	payments: JobWorkPayment[];

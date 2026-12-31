@@ -205,3 +205,21 @@ export const useCancelPayment = () => {
 		onSuccess: invalidate
 	});
 };
+
+export const useRaiseOrderPo = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ orderId, ...payload }: { orderId: number } & import('../services/jobworkOperationsApi').RaiseJobWorkPoPayload) =>
+			api.raiseOrderPo(orderId, payload),
+		onSuccess: invalidate
+	});
+};
+
+export const useAdminDirectPay = () => {
+	const invalidate = useInvalidate();
+	return useMutation({
+		mutationFn: ({ orderId, ...payload }: { orderId: number } & import('../services/jobworkOperationsApi').AdminDirectPayPayload) =>
+			api.adminDirectPay(orderId, payload),
+		onSuccess: invalidate
+	});
+};
