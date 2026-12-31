@@ -238,7 +238,7 @@ export default function JobWorkOrderStatementPrintView() {
 						<div>
 							Qty: <b>{fmtQty(order.qty_for_job_work)} {order.uom_code}</b> · Status: {order.status_display}
 						</div>
-						<div>Customer: {order.customer_name}</div>
+						{order.customer_name && <div>Customer: {order.customer_name}</div>}
 						{order.sales_order_number && <div>Sales Order: {order.sales_order_number}</div>}
 					</div>
 					<div style={{ border: '1px solid #E5E7EB', borderRadius: 6, padding: 12 }}>

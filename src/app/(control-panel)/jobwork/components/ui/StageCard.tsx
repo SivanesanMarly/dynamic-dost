@@ -423,6 +423,33 @@ function StageCard({
 											<TableCell align="right">
 												<b>{fmtQty(a.received_qty)}</b> / {fmtQty(a.assigned_qty)}{' '}
 												{a.uom_code}
+												{(Number(a.damaged_qty || 0) > 0 || Number(a.missing_qty || 0) > 0) && (
+													<Stack
+														direction="row"
+														spacing={0.5}
+														justifyContent="flex-end"
+														sx={{ mt: 0.25 }}
+													>
+														{Number(a.damaged_qty || 0) > 0 && (
+															<Chip
+																size="small"
+																color="warning"
+																variant="outlined"
+																label={`Dmg ${fmtQty(a.damaged_qty)}`}
+																sx={{ height: 18, fontSize: 10, fontWeight: 700 }}
+															/>
+														)}
+														{Number(a.missing_qty || 0) > 0 && (
+															<Chip
+																size="small"
+																color="error"
+																variant="outlined"
+																label={`Miss ${fmtQty(a.missing_qty)}`}
+																sx={{ height: 18, fontSize: 10, fontWeight: 700 }}
+															/>
+														)}
+													</Stack>
+												)}
 											</TableCell>
 											<TableCell align="right">{fmtCurrency(a.rate)}</TableCell>
 											<TableCell>
@@ -436,12 +463,34 @@ function StageCard({
 												</Typography>
 											</TableCell>
 											<TableCell>
-												<Typography
-													variant="caption"
-													color="text.secondary"
+												<Stack
+													direction="row"
+													spacing={0.5}
+													alignItems="center"
+													flexWrap="wrap"
+													useFlexGap
 												>
-													{a.issues_count} Out · {a.receipts_count} In
-												</Typography>
+													<Typography
+														variant="caption"
+														color="text.secondary"
+													>
+														{a.issues_count} Out · {a.receipts_count} In
+													</Typography>
+													{(a.issue_dcs ?? []).slice(0, 2).map((dc) => (
+														<Chip
+															key={dc.id}
+															size="small"
+															variant="outlined"
+															color="primary"
+															clickable
+															component={Link}
+															to={`/apps/jobwork/print/issue/${dc.id}`}
+															icon={<FuseSvgIcon size={11}>lucide:printer</FuseSvgIcon>}
+															label={dc.issue_number}
+															sx={{ height: 20, fontSize: 10.5, fontWeight: 700 }}
+														/>
+													))}
+												</Stack>
 											</TableCell>
 											<TableCell>
 												<AssignmentStatusChip status={a.status} />
@@ -462,17 +511,19 @@ function StageCard({
 																	onClick={() => onIssueMaterial(a)}
 																	sx={{ textTransform: 'none', minWidth: 0, px: 1, whiteSpace: 'nowrap' }}
 																>
-																	{issuedYet ? 'Issue DC' : '1. Issue DC'}
+																	{issuedYet ? 'Issue BOM DC' : '1. Issue BOM & DC'}
 																</Button>
-																<Button
-																	size="small"
-																	variant={issuedYet ? 'contained' : 'outlined'}
-																	color="info"
-																	onClick={() => onReceiveMaterial(a)}
-																	sx={{ textTransform: 'none', minWidth: 0, px: 1, whiteSpace: 'nowrap' }}
-																>
-																	{issuedYet ? 'Receive' : '2. Receive'}
-																</Button>
+																{a.can_receive_output !== false && (
+																	<Button
+																		size="small"
+																		variant={issuedYet ? 'contained' : 'outlined'}
+																		color="info"
+																		onClick={() => onReceiveMaterial(a)}
+																		sx={{ textTransform: 'none', minWidth: 0, px: 1, whiteSpace: 'nowrap' }}
+																	>
+																		{issuedYet ? 'Receive / QC' : '2. Receive'}
+																	</Button>
+																)}
 															</>
 														)}
 														{a.status === 'open' &&

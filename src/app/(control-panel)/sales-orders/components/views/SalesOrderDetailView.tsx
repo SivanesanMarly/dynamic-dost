@@ -121,15 +121,16 @@ function SalesOrderDetailHeader({ order }: { order: SalesOrder }) {
 						</Button>
 					)}
 					{canJobWork && (
-		<Button
-			variant="outlined"
-			color="warning"
-			startIcon={<FuseSvgIcon size={16}>lucide:hammer</FuseSvgIcon>}
-			onClick={() => navigate(`/apps/jobwork/orders/new?salesOrder=${order.id}`)}
-		>
-			Job Work
-		</Button>
-	)}
+						<Button
+							variant="contained"
+							color="warning"
+							startIcon={<FuseSvgIcon size={16}>lucide:hammer</FuseSvgIcon>}
+							onClick={() => navigate(`/apps/jobwork/orders/new?salesOrder=${order.id}`)}
+							sx={{ fontWeight: 700 }}
+						>
+							Allocate Job Work
+						</Button>
+					)}
 					{order.status === 'draft' && (
 						<Button
 							variant="contained"

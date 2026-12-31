@@ -52,10 +52,11 @@ export const useCustomersPage = (pageIndex: number, pageSize: number, search?: s
 	});
 };
 
-export const useCustomersMinimal = () => {
+export const useCustomersMinimal = (enabled = true) => {
 	return useQuery<CustomerMinimal[]>({
 		queryKey: ['customers', 'minimal'],
 		queryFn: customersApi.getCustomersMinimal,
+		enabled,
 	});
 };
 

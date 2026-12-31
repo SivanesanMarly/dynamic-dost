@@ -66,6 +66,7 @@ function JobWorkOrderDetailView() {
 	const perms = useJobWorkPerms();
 	const { data: statusInfo } = useJobWorkStatus();
 	const isAdmin = !!statusInfo?.is_admin;
+	const canSeeClients = statusInfo?.can_view_client_details ?? perms.canViewClientDetails;
 
 	const { data: order, isLoading, isError } = useJobWorkOrder(id);
 	const unskip = useUnskipStage();
@@ -149,7 +150,11 @@ function JobWorkOrderDetailView() {
 	return (
 		<PageShell
 			title={order.order_number}
-			subtitle={`${order.product_name} · ${order.customer_name}`}
+			subtitle={
+				canSeeClients && order.customer_name
+					? `${order.product_name} · ${order.customer_name}`
+					: order.product_name
+			}
 			icon="lucide:clipboard-list"
 			actions={
 				<Stack
@@ -637,14 +642,18 @@ function JobWorkOrderDetailView() {
 						label="Sales order"
 						value={order.sales_order_number || 'Direct Force Order'}
 					/>
-					<Info
-						label="Customer PO"
-						value={order.customer_po_ref || '—'}
-					/>
-					<Info
-						label="Customer"
-						value={order.customer_name}
-					/>
+					{canSeeClients && (
+						<Info
+							label="Customer PO"
+							value={order.customer_po_ref || '—'}
+						/>
+					)}
+					{canSeeClients && order.customer_name && (
+						<Info
+							label="Customer"
+							value={order.customer_name}
+						/>
+					)}
 					<Info
 						label="Item"
 						value={`${order.product_name} (${order.product_code})`}

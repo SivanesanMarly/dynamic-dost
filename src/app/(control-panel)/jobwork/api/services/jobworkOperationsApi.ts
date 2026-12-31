@@ -71,6 +71,11 @@ export interface CreateReceiptPayload {
 	uom: number;
 	receipt_date?: string;
 	good_qty: string | number;
+	damaged_qty?: string | number;
+	missing_qty?: string | number;
+	damage_deduction_rate?: string | number;
+	missing_deduction_rate?: string | number;
+	damage_notes?: string;
 	waste_qty?: string | number;
 	rejected_qty?: string | number;
 	rolls_used?: string | number;

@@ -558,7 +558,7 @@ export function QuickAssignWorkerDialog({
 				loading={ordersLoading}
 				noOptionsText="No open Job Work Orders found — create one first"
 				getOptionLabel={(o) =>
-					`${o.order_number} · ${o.product_name} (${o.customer_name})${o.current_stage ? ` — ${o.current_stage}` : ''}`
+					`${o.order_number} · ${o.product_name}${o.customer_name ? ` (${o.customer_name})` : ''}${o.current_stage ? ` — ${o.current_stage}` : ''}`
 				}
 				isOptionEqualToValue={(a, b) => a.id === b.id}
 				value={activeOrders.find((o) => o.id === selectedOrderId) ?? null}
@@ -713,6 +713,7 @@ type IssueLineForm = {
 	rolls_issued: string;
 	pullers_issued: string;
 	deduction_rate: string;
+	bomHint?: string;
 };
 
 const EMPTY_ISSUE_LINE: IssueLineForm = {
@@ -735,6 +736,7 @@ export function IssueMaterialDialog({
 	jobSheet?: JobWorkJobSheet | null;
 	onClose: () => void;
 }) {
+	const navigate = useNavigate();
 	const assignmentMode = assignment?.job_work_mode === 'internal' ? 'internal' : assignment?.job_work_mode === 'external' ? 'external' : undefined;
 	const {
 		data: rawWarehouses = [],
@@ -777,6 +779,9 @@ export function IssueMaterialDialog({
 	const [remarks, setRemarks] = useState('');
 	const [lines, setLines] = useState<IssueLineForm[]>([{ ...EMPTY_ISSUE_LINE }]);
 	const [formError, setFormError] = useState<string | null>(null);
+	const [postedIssue, setPostedIssue] = useState<{ id: number; issue_number: string; issue_date: string } | null>(
+		null
+	);
 
 	const pickDefaultWarehouse = (list: WhOpt[]) => {
 		if (assignment?.order_warehouse && list.some((w) => w.id === assignment.order_warehouse)) {
@@ -921,6 +926,7 @@ export function IssueMaterialDialog({
 			setForceIssue(false);
 			setForceReason('');
 			setFormError(null);
+			setPostedIssue(null);
 			autoFilledKeyRef.current = null;
 			refetchWarehouses();
 			refetchProducts();
@@ -956,9 +962,24 @@ export function IssueMaterialDialog({
 		const assignedQty = Number(assignment.assigned_qty || 0);
 		const prefilled: IssueLineForm[] = [];
 
-		const fallbackUomFor = (productId: number): number | null => {
+		const fallbackUomFor = (productId: number, preferredCode?: string): number | null => {
+			if (preferredCode) {
+				const byCode = uoms.find((u) => u.code?.toUpperCase() === preferredCode.toUpperCase());
+				if (byCode) return byCode.id;
+			}
 			const prod = products.find((p) => p.id === productId);
 			return prod?.base_uom ?? assignment.order_uom_id ?? uoms[0]?.id ?? null;
+		};
+
+		const inferTracking = (prodName: string, uomCode: string, qtyVal: number) => {
+			const upperUom = (uomCode || '').toUpperCase();
+			const lowerName = (prodName || '').toLowerCase();
+			const isRoll = upperUom === 'ROLL' || upperUom === 'ROL';
+			const isPuller = lowerName.includes('slider') || lowerName.includes('puller');
+			return {
+				rolls_issued: isRoll ? String(Number(qtyVal.toFixed(4))) : '0',
+				pullers_issued: !isRoll && isPuller ? String(Number(qtyVal.toFixed(4))) : '0'
+			};
 		};
 
 		// 1. Prefer Cutting Job Sheet lines for this stage
@@ -978,15 +999,18 @@ export function IssueMaterialDialog({
 					: req > 0
 						? req
 						: 1;
-				const uomVal = stocked?.uom ?? fallbackUomFor(l.product);
+				const uomVal = stocked?.uom ?? fallbackUomFor(l.product, l.uom);
 				if (!uomVal) continue;
+				const uomCode = uoms.find((u) => u.id === uomVal)?.code ?? l.uom ?? '';
+				const trk = inferTracking(l.product_name, uomCode, safeQty);
 				prefilled.push({
 					product: l.product,
 					uom: uomVal,
 					qty: String(Number(safeQty.toFixed(4))),
-					rolls_issued: '0',
-					pullers_issued: '0',
-					deduction_rate: '0'
+					rolls_issued: trk.rolls_issued,
+					pullers_issued: trk.pullers_issued,
+					deduction_rate: '0',
+					bomHint: `Job Sheet: need ${fmtQty(req, 3)} ${uomCode} for ${fmtQty(assignedQty)} pcs`
 				});
 			}
 		}
@@ -994,20 +1018,37 @@ export function IssueMaterialDialog({
 		// 2. Otherwise pre-fill from THIS row's active BOM raw materials
 		if (prefilled.length === 0 && activeBom && activeBom.bom_items.length > 0) {
 			for (const bi of activeBom.bom_items) {
+				const stockedList = stockedUomsByProduct.get(bi.raw_material) ?? [];
+				const matchingBomStockUom = bi.uom
+					? stockedList.find((u) => u.code?.toUpperCase() === bi.uom.toUpperCase())
+					: undefined;
 				const stocked = stockByProduct.get(bi.raw_material);
 				if (!stocked && !allowUnstocked) continue;
+
+				const uomVal = matchingBomStockUom?.id ?? stocked?.uom ?? fallbackUomFor(bi.raw_material, bi.uom);
+				if (!uomVal) continue;
+				const exactAvail = stockByProductUom.get(`${bi.raw_material}:${uomVal}`) ?? stocked?.qty ?? 0;
+
 				const perUnit = Number(bi.weight_grams || 0);
 				const needed = perUnit > 0 && assignedQty > 0 ? perUnit * assignedQty : 1;
-				const safeQty = stocked && !allowUnstocked ? Math.min(needed, stocked.qty) : needed;
-				const uomVal = stocked?.uom ?? fallbackUomFor(bi.raw_material);
-				if (!uomVal) continue;
+				const safeQty = exactAvail > 0 && !allowUnstocked ? Math.min(needed, exactAvail) : needed;
+				const uomCode = uoms.find((u) => u.id === uomVal)?.code ?? bi.uom ?? '';
+				const trk = inferTracking(bi.raw_material_name || '', uomCode, safeQty);
+				const inp = Number(bi.input_qty ?? 0);
+				const out = Number(bi.output_pieces ?? 0);
+				const waste = Number(bi.wastage_percent ?? 0);
+				const formulaStr =
+					inp > 0 && out > 0
+						? `BOM (${fmtQty(inp, 2)} ${bi.uom} → ${fmtQty(out, 0)} pcs${waste > 0 ? `, +${waste}% waste` : ''}): need ${fmtQty(needed, 3)} ${uomCode}`
+						: `BOM: need ${fmtQty(needed, 3)} ${uomCode}`;
 				prefilled.push({
 					product: bi.raw_material,
 					uom: uomVal,
 					qty: String(Number(safeQty.toFixed(4))),
-					rolls_issued: '0',
-					pullers_issued: '0',
-					deduction_rate: '0'
+					rolls_issued: trk.rolls_issued,
+					pullers_issued: trk.pullers_issued,
+					deduction_rate: '0',
+					bomHint: formulaStr
 				});
 			}
 		}
@@ -1035,7 +1076,7 @@ export function IssueMaterialDialog({
 		setLines(prefilled);
 		setCustomMode(false);
 		autoFilledKeyRef.current = fillKey;
-	}, [open, assignment, warehouseId, stockLoading, bomLoading, jobSheet, activeBom, stockByProduct, isAdmin, forceIssue, products, uoms]);
+	}, [open, assignment, warehouseId, stockLoading, bomLoading, jobSheet, activeBom, stockByProduct, stockedUomsByProduct, stockByProductUom, isAdmin, forceIssue, products, uoms]);
 
 	if (!assignment) return null;
 
@@ -1056,7 +1097,7 @@ export function IssueMaterialDialog({
 				product: l.product,
 				uom: stocked.uom,
 				qty: String(safeQty),
-				rolls_issued: '0',
+				rolls_issued: stocked.uom_code?.toUpperCase() === 'ROLL' ? String(safeQty) : '0',
 				pullers_issued: '0',
 				deduction_rate: '0'
 			});
@@ -1109,7 +1150,7 @@ export function IssueMaterialDialog({
 		setFormError(null);
 		if (!canSubmit || !warehouseId) return;
 		try {
-			await create.mutateAsync({
+			const created = await create.mutateAsync({
 				assignment: assignment.id,
 				warehouse: warehouseId,
 				issue_date: issueDate,
@@ -1132,11 +1173,15 @@ export function IssueMaterialDialog({
 			});
 			enqueueSnackbar(
 				adminForceActive
-					? 'Forced Material Issue DC posted (shortage logged for procurement)'
-					: 'Outward Material Issue DC posted & stock deducted',
+					? `Forced Material Issue DC ${created.issue_number} posted`
+					: `Outward Material Issue DC ${created.issue_number} posted & stock deducted`,
 				{ variant: 'success' }
 			);
-			onClose();
+			setPostedIssue({
+				id: created.id,
+				issue_number: created.issue_number,
+				issue_date: created.issue_date
+			});
 		} catch (e) {
 			const msg = await getErrorMessage(e);
 			setFormError(msg);
@@ -1147,11 +1192,43 @@ export function IssueMaterialDialog({
 	const hasNoMaterialSelected = lines.every((l) => !l.product);
 	const selectedWarehouseObj = warehouses.find((w) => w.id === warehouseId) ?? null;
 
+	if (postedIssue) {
+		return (
+			<FormDialog
+				open={open}
+				title={`Outward Delivery Challan Ready — ${postedIssue.issue_number}`}
+				submitLabel="Print Outward DC Now"
+				saving={false}
+				onClose={onClose}
+				onSubmit={() => {
+					const issueId = postedIssue.id;
+					onClose();
+					navigate(`/apps/jobwork/print/issue/${issueId}`);
+				}}
+				maxWidth="sm"
+			>
+				<Alert
+					severity="success"
+					icon={<FuseSvgIcon size={20}>lucide:check-circle-2</FuseSvgIcon>}
+				>
+					<Typography sx={{ fontWeight: 700, mb: 0.5 }}>
+						BOM Raw Materials Issued &amp; Outward DC {postedIssue.issue_number} Created!
+					</Typography>
+					<Typography variant="body2">
+						Warehouse stock has been deducted for <b>{assignment.order_number}</b> ({assignment.worker_name}
+						). Click <b>Print Outward DC Now</b> to print/save the Delivery Challan for dispatch, or click
+						Cancel to return to the order.
+					</Typography>
+				</Alert>
+			</FormDialog>
+		);
+	}
+
 	return (
 		<FormDialog
 			open={open}
-			title={`Issue Material (Outward DC) — ${assignment.worker_name}`}
-			submitLabel={adminForceActive ? 'Force Post Issue DC' : 'Post Issue DC'}
+			title={`Issue BOM Raw Materials & Generate DC — ${assignment.worker_name}`}
+			submitLabel={adminForceActive ? 'Force Issue & Generate DC' : 'Issue Materials & Generate DC'}
 			saving={create.isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
@@ -1499,6 +1576,15 @@ export function IssueMaterialDialog({
 												{displayName}
 											</Typography>
 										</Stack>
+										{line.bomHint && (
+											<Typography
+												variant="caption"
+												color="primary.main"
+												sx={{ fontWeight: 600, display: 'block', mt: 0.25 }}
+											>
+												{line.bomHint}
+											</Typography>
+										)}
 										{warehouseId && (
 											<Typography
 												variant="caption"
@@ -1707,6 +1793,11 @@ export function ReceiveMaterialDialog({
 	const [uomId, setUomId] = useState<number | null>(null);
 	const [receiptDate, setReceiptDate] = useState(todayStr());
 	const [goodQty, setGoodQty] = useState('');
+	const [damagedQty, setDamagedQty] = useState('0');
+	const [missingQty, setMissingQty] = useState('0');
+	const [damageDeductionRate, setDamageDeductionRate] = useState('0');
+	const [missingDeductionRate, setMissingDeductionRate] = useState('0');
+	const [damageNotes, setDamageNotes] = useState('');
 	const [wasteQty, setWasteQty] = useState('0');
 	const [rejectedQty, setRejectedQty] = useState('0');
 	const [rollsUsed, setRollsUsed] = useState('0');
@@ -1755,6 +1846,11 @@ export function ReceiveMaterialDialog({
 			setUomId(assignment.order_uom_id ?? null);
 			setReceiptDate(todayStr());
 			setGoodQty(Number(assignment.pending_qty) > 0 ? String(assignment.pending_qty) : '');
+			setDamagedQty('0');
+			setMissingQty('0');
+			setDamageDeductionRate('0');
+			setMissingDeductionRate('0');
+			setDamageNotes('');
 			setWasteQty('0');
 			setRejectedQty('0');
 			setRollsUsed('0');
@@ -1775,12 +1871,28 @@ export function ReceiveMaterialDialog({
 
 	if (!assignment) return null;
 
+	const pendingNum = Number(assignment.pending_qty || 0);
 	const g = Number(goodQty || 0);
+	const dmg = Number(damagedQty || 0);
+	const mis = Number(missingQty || 0);
+	const dmgRate = Number(damageDeductionRate || 0);
+	const misRate = Number(missingDeductionRate || 0);
 	const w = Number(wasteQty || 0);
 	const r = Number(rejectedQty || 0);
-	const totalOut = g + w + r;
+	const accountedThisBatch = g + dmg + mis;
+	const unaccountedGap = Math.max(0, pendingNum - accountedThisBatch);
+	const exceedsPending = accountedThisBatch > pendingNum + 0.0001;
+	const totalOut = g + dmg + mis + w + r;
 	const yieldPct = totalOut > 0 ? (g / totalOut) * 100 : 100;
-	const canSubmit = Boolean(warehouseId && productId && uomId && totalOut > 0);
+
+	const grossValue = g * Number(assignment.rate || 0);
+	const dmgDed = dmg * dmgRate;
+	const misDed = mis * misRate;
+	const totalDed = dmgDed + misDed;
+	const netPayableEst = Math.max(0, grossValue - totalDed);
+
+	const canReceive = assignment.can_receive_output !== false;
+	const canSubmit = Boolean(canReceive && warehouseId && productId && uomId && totalOut > 0 && !exceedsPending);
 
 	const submit = async () => {
 		if (!canSubmit || !warehouseId || !productId || !uomId) return;
@@ -1792,13 +1904,20 @@ export function ReceiveMaterialDialog({
 				uom: uomId,
 				receipt_date: receiptDate,
 				good_qty: goodQty || '0',
+				damaged_qty: damagedQty || '0',
+				missing_qty: missingQty || '0',
+				damage_deduction_rate: damageDeductionRate || '0',
+				missing_deduction_rate: missingDeductionRate || '0',
+				damage_notes: damageNotes,
 				waste_qty: wasteQty || '0',
 				rejected_qty: rejectedQty || '0',
 				rolls_used: rollsUsed || '0',
 				pullers_used: pullersUsed || '0',
 				remarks
 			});
-			enqueueSnackbar('Inward Receipt DC posted & good stock added', { variant: 'success' });
+			enqueueSnackbar('Out-product receipt posted (stock, damaged/missing & billable value updated)', {
+				variant: 'success'
+			});
 			onClose();
 		} catch (e) {
 			await fail(e);
@@ -1808,18 +1927,38 @@ export function ReceiveMaterialDialog({
 	return (
 		<FormDialog
 			open={open}
-			title={`Receive Finished / WIP Output — ${assignment.worker_name}`}
-			submitLabel="Post Receipt DC"
+			title={`Receive Out-Product & Damaged/Missing QC — ${assignment.worker_name}`}
+			submitLabel="Post Receipt & Update Payable"
 			saving={create.isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
 			onSubmit={submit}
-			maxWidth="sm"
+			maxWidth="md"
 		>
+			{!canReceive && (
+				<Alert severity="error">
+					Only an <b>In-House Manager</b>, allocated <b>Warehouse Manager</b>, or <b>Admin</b> can receive
+					out-product and verify damaged / missing items.
+				</Alert>
+			)}
+
 			<Alert severity="info">
-				Assigned: <b>{fmtQty(assignment.assigned_qty)}</b> · Received so far:{' '}
-				<b>{fmtQty(assignment.received_qty)}</b> · Pending: <b>{fmtQty(assignment.pending_qty)}</b>. Shortages
-				are reconciled cumulatively once the assignment completes.
+				Assigned: <b>{fmtQty(assignment.assigned_qty)}</b> · Good so far:{' '}
+				<b>{fmtQty(assignment.received_qty)}</b>
+				{Number(assignment.damaged_qty || 0) > 0 && (
+					<>
+						{' '}
+						· Damaged: <b>{fmtQty(assignment.damaged_qty)}</b>
+					</>
+				)}
+				{Number(assignment.missing_qty || 0) > 0 && (
+					<>
+						{' '}
+						· Missing: <b>{fmtQty(assignment.missing_qty)}</b>
+					</>
+				)}{' '}
+				· Pending: <b>{fmtQty(assignment.pending_qty)} {assignment.uom_code}</b>. Worker payment is computed
+				strictly from <b>Good Qty</b> minus any Damaged / Missing deductions.
 			</Alert>
 
 			{!warehousesLoading && warehouses.length === 0 && (
@@ -1843,6 +1982,7 @@ export function ReceiveMaterialDialog({
 					renderInput={(p) => (
 						<TextField
 							{...p}
+							size="small"
 							label={
 								assignmentMode === 'internal'
 									? 'Receiving Internal Warehouse *'
@@ -1855,6 +1995,7 @@ export function ReceiveMaterialDialog({
 					)}
 				/>
 				<TextField
+					size="small"
 					label="Receipt Date *"
 					type="date"
 					value={receiptDate}
@@ -1866,8 +2007,10 @@ export function ReceiveMaterialDialog({
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<Box className="sm:col-span-2">
 					<Autocomplete
+						size="small"
 						options={products}
 						loading={productsLoading}
+						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 						noOptionsText="No products found"
 						getOptionLabel={(o) => `${o.product_code ?? ''} · ${o.name}`}
 						isOptionEqualToValue={(a, b) => a.id === b.id}
@@ -1885,8 +2028,10 @@ export function ReceiveMaterialDialog({
 					/>
 				</Box>
 				<Autocomplete
+					size="small"
 					options={uoms}
 					loading={uomsLoading}
+					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
 					noOptionsText="No units found"
 					getOptionLabel={(o) => o.code}
 					isOptionEqualToValue={(a, b) => a.id === b.id}
@@ -1901,47 +2046,164 @@ export function ReceiveMaterialDialog({
 				/>
 			</div>
 
-			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+			<Paper
+				variant="outlined"
+				sx={{ p: 1.75, borderRadius: 2.5 }}
+			>
+				<Stack
+					direction="row"
+					justifyContent="space-between"
+					alignItems="center"
+					flexWrap="wrap"
+					gap={1}
+					sx={{ mb: 1.5 }}
+				>
+					<Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>
+						Out-Product Quality &amp; Shortage Follow-Up
+					</Typography>
+					{unaccountedGap > 0 && (
+						<Chip
+							size="small"
+							color="warning"
+							variant="outlined"
+							clickable
+							onClick={() => setMissingQty(String(Number((mis + unaccountedGap).toFixed(4))))}
+							label={`Unaccounted: ${fmtQty(unaccountedGap)} — Click to mark as Missing`}
+							sx={{ fontWeight: 700 }}
+						/>
+					)}
+				</Stack>
+
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+					<TextField
+						size="small"
+						label="Good Output Qty (Stock & Paid) *"
+						type="number"
+						error={exceedsPending}
+						value={goodQty}
+						onChange={(e) => setGoodQty(e.target.value)}
+						helperText="Added to warehouse stock & billed"
+						slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+					/>
+					<TextField
+						size="small"
+						label="Damaged Qty"
+						type="number"
+						error={exceedsPending}
+						value={damagedQty}
+						onChange={(e) => setDamagedQty(e.target.value)}
+						helperText="Defective pieces returned"
+						slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+					/>
+					<TextField
+						size="small"
+						label="Missing / Short Qty"
+						type="number"
+						error={exceedsPending}
+						value={missingQty}
+						onChange={(e) => setMissingQty(e.target.value)}
+						helperText="Unreturned / missing pieces"
+						slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+					/>
+				</div>
+
+				{exceedsPending && (
+					<Alert
+						severity="error"
+						sx={{ mt: 1.5, py: 0.25 }}
+					>
+						Good + Damaged + Missing ({fmtQty(accountedThisBatch)}) exceeds remaining assigned quantity (
+						{fmtQty(pendingNum)}).
+					</Alert>
+				)}
+
+				{(dmg > 0 || mis > 0) && (
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-3 mt-3">
+						<TextField
+							size="small"
+							label="Damaged Deduction (₹ / unit)"
+							type="number"
+							disabled={dmg <= 0}
+							value={damageDeductionRate}
+							onChange={(e) => setDamageDeductionRate(e.target.value)}
+							helperText={dmgDed > 0 ? `Deducts ${fmtCurrency(dmgDed)}` : 'Optional penalty per damaged pc'}
+							slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
+						/>
+						<TextField
+							size="small"
+							label="Missing Deduction (₹ / unit)"
+							type="number"
+							disabled={mis <= 0}
+							value={missingDeductionRate}
+							onChange={(e) => setMissingDeductionRate(e.target.value)}
+							helperText={misDed > 0 ? `Deducts ${fmtCurrency(misDed)}` : 'Optional penalty per missing pc'}
+							slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
+						/>
+						<TextField
+							size="small"
+							label="Damaged / Missing Reason"
+							placeholder="e.g. Shade mismatch, broken slider..."
+							value={damageNotes}
+							onChange={(e) => setDamageNotes(e.target.value)}
+						/>
+					</div>
+				)}
+			</Paper>
+
+			{/* Live Price & Payment Calculation Box */}
+			<Paper
+				variant="outlined"
+				sx={{ p: 1.5, borderRadius: 2.5, bgcolor: 'rgba(16, 185, 129, 0.05)', borderColor: 'success.light' }}
+			>
+				<Stack
+					direction="row"
+					spacing={2}
+					alignItems="center"
+					justifyContent="space-between"
+					flexWrap="wrap"
+					useFlexGap
+				>
+					<YieldChip pct={yieldPct} />
+					<Typography variant="body2">
+						Gross (Good {fmtQty(g)} × {fmtCurrency(assignment.rate)}): <b>{fmtCurrency(grossValue)}</b>
+					</Typography>
+					{totalDed > 0 && (
+						<Typography
+							variant="body2"
+							color="error.main"
+						>
+							Damaged/Missing Deduction: <b>−{fmtCurrency(totalDed)}</b>
+						</Typography>
+					)}
+					<Typography
+						variant="body2"
+						color="success.dark"
+						sx={{ fontWeight: 800 }}
+					>
+						Net Billable Payable: {fmtCurrency(netPayableEst)}
+					</Typography>
+				</Stack>
+			</Paper>
+
+			<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
 				<TextField
-					label="Good Qty *"
-					type="number"
-					value={goodQty}
-					onChange={(e) => setGoodQty(e.target.value)}
-					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
-				/>
-				<TextField
-					label="Waste Qty"
+					size="small"
+					label="Process Waste Qty"
 					type="number"
 					value={wasteQty}
 					onChange={(e) => setWasteQty(e.target.value)}
 					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
 				/>
 				<TextField
+					size="small"
 					label="Rejected Qty"
 					type="number"
 					value={rejectedQty}
 					onChange={(e) => setRejectedQty(e.target.value)}
 					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
 				/>
-			</div>
-
-			<Stack
-				direction="row"
-				spacing={1.5}
-				alignItems="center"
-			>
-				<YieldChip pct={yieldPct} />
-				<Typography
-					variant="caption"
-					color="text.secondary"
-				>
-					Estimated billable value: <b>{fmtCurrency(g * Number(assignment.rate || 0))}</b> (@{' '}
-					{fmtCurrency(assignment.rate)} / unit)
-				</Typography>
-			</Stack>
-
-			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<TextField
+					size="small"
 					label="Rolls Used"
 					type="number"
 					value={rollsUsed}
@@ -1949,6 +2211,7 @@ export function ReceiveMaterialDialog({
 					slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
 				/>
 				<TextField
+					size="small"
 					label="Pullers Used"
 					type="number"
 					value={pullersUsed}
@@ -1958,6 +2221,7 @@ export function ReceiveMaterialDialog({
 			</div>
 
 			<TextField
+				size="small"
 				label="Quality / Receipt Remarks"
 				value={remarks}
 				onChange={(e) => setRemarks(e.target.value)}

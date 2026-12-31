@@ -25,9 +25,10 @@ import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
 import { useDepartmentsMinimal, useWarehousesMinimal } from '@/app/(control-panel)/inventory/api/hooks/useInventory';
 import { JobWorkModeSelector } from '../ui/JobWorkModeSelector';
 import { useCreateJobWorkOrder, useJobWorkCompanyMembers } from '../../api/hooks/useJobWorkOrders';
-import { useJobWorkCategories } from '../../api/hooks/useJobWork';
+import { useJobWorkCategories, useJobWorkers, useJobWorkTypes } from '../../api/hooks/useJobWork';
 import { useJobWorkStatus } from '../../api/hooks/useJobWorkSetup';
 import { getErrorMessage } from '../../api/services/jobworkApi';
+import { jobworkOperationsApi } from '../../api/services/jobworkOperationsApi';
 import {
 	DeliveryMode,
 	JobWorkCompanyMember,
@@ -69,6 +70,8 @@ type Props = {
 
 function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, onClose, onCreated }: Props) {
 	const { data: categories = [] } = useJobWorkCategories();
+	const { data: rawWorkers = [], isLoading: workersLoading } = useJobWorkers();
+	const { data: rawTypes = [], isLoading: typesLoading } = useJobWorkTypes();
 	const { data: uoms = [], isLoading: uomsLoading } = useUoms();
 	const [jobWorkMode, setJobWorkMode] = useState<JobWorkMode>(defaultMode);
 	const [warehouseId, setWarehouseId] = useState<number | null>(null);
@@ -95,6 +98,10 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 	const [dueDate, setDueDate] = useState('');
 	const [warehouseMembers, setWarehouseMembers] = useState<JobWorkCompanyMember[]>([]);
 	const [managerMembers, setManagerMembers] = useState<JobWorkCompanyMember[]>([]);
+	const [initialWorkerId, setInitialWorkerId] = useState<number | null>(null);
+	const [initialJobTypeId, setInitialJobTypeId] = useState<number | null>(null);
+	const [initialRate, setInitialRate] = useState('');
+	const [initialRateSource, setInitialRateSource] = useState('');
 	const [forceOrder, setForceOrder] = useState(false);
 	const [forceReason, setForceReason] = useState('');
 	const [remarks, setRemarks] = useState('');
@@ -105,6 +112,20 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 		() => categories.filter((c) => c.is_active).sort((a, b) => a.sequence - b.sequence),
 		[categories]
 	);
+	const firstActiveRow = useMemo(() => rows.find((r) => !r.skip) ?? null, [rows]);
+	const firstStageCategoryId = firstActiveRow?.category ?? activeCategories[0]?.id ?? null;
+
+	const eligibleWorkers = useMemo(() => {
+		const list = Array.isArray(rawWorkers) ? rawWorkers : [];
+		return list.filter(
+			(w) => w.is_active && (!firstStageCategoryId || (w.categories ?? []).includes(firstStageCategoryId))
+		);
+	}, [rawWorkers, firstStageCategoryId]);
+
+	const eligibleTypes = useMemo(() => {
+		const list = Array.isArray(rawTypes) ? rawTypes : [];
+		return list.filter((t) => t.is_active && (!firstStageCategoryId || t.category === firstStageCategoryId));
+	}, [rawTypes, firstStageCategoryId]);
 
 	const lineItemId = line?.sales_order_item ?? null;
 
@@ -128,6 +149,10 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 			setDueDate(salesOrder?.delivery_date ?? '');
 			setWarehouseMembers([]);
 			setManagerMembers([]);
+			setInitialWorkerId(null);
+			setInitialJobTypeId(null);
+			setInitialRate('');
+			setInitialRateSource('');
 			setForceOrder(Boolean(isAdmin && salesOrder && !salesOrder.can_create_job_work));
 			setForceReason('');
 			setRemarks('');
@@ -148,6 +173,43 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open, lineItemId, defaultMode]);
+
+	// Auto-clear invalid initial worker/type if first active stage changes
+	useEffect(() => {
+		if (initialWorkerId && !eligibleWorkers.some((w) => w.id === initialWorkerId)) {
+			setInitialWorkerId(null);
+		}
+		if (initialJobTypeId && !eligibleTypes.some((t) => t.id === initialJobTypeId)) {
+			setInitialJobTypeId(null);
+		}
+	}, [firstStageCategoryId, eligibleWorkers, eligibleTypes, initialWorkerId, initialJobTypeId]);
+
+	// Auto-select work type when user selects a worker and there is only 1 matching type
+	useEffect(() => {
+		if (open && initialWorkerId && !initialJobTypeId && eligibleTypes.length === 1 && eligibleTypes[0].id) {
+			setInitialJobTypeId(eligibleTypes[0].id);
+		}
+	}, [open, initialWorkerId, initialJobTypeId, eligibleTypes]);
+
+	// Auto-fetch worker rate when worker + job type are chosen
+	useEffect(() => {
+		let cancelled = false;
+		if (!open || !initialWorkerId || !initialJobTypeId) return;
+		jobworkOperationsApi
+			.currentWorkerRate(initialWorkerId, initialJobTypeId)
+			.then((res) => {
+				if (!cancelled) {
+					setInitialRate(String(res.rate ?? ''));
+					setInitialRateSource(res.source === 'worker_rate' ? 'Worker special rate' : 'Default type rate');
+				}
+			})
+			.catch(() => {
+				/* ignore */
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open, initialWorkerId, initialJobTypeId]);
 
 	// Auto-select matching Internal or External warehouse whenever mode switches or warehouses load
 	useEffect(() => {
@@ -228,6 +290,13 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 					? {
 							warehouse_members: warehouseMembers.map((m) => m.id),
 							manager_members: managerMembers.map((m) => m.id)
+						}
+					: {}),
+				...(initialWorkerId && initialJobTypeId
+					? {
+							initial_worker: initialWorkerId,
+							initial_job_type: initialJobTypeId,
+							initial_rate: initialRate === '' ? null : initialRate
 						}
 					: {}),
 				...(isAdmin && forceOrder
@@ -341,7 +410,8 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 				severity="info"
 				sx={{ alignItems: 'center' }}
 			>
-				Order {salesOrder.sales_order_number} · {salesOrder.customer_name} · Remaining to plan:{' '}
+				Order {salesOrder.sales_order_number}
+				{salesOrder.customer_name ? ` · ${salesOrder.customer_name}` : ''} · Remaining to plan:{' '}
 				<b>
 					{fmtQty(remaining)} {line.uom_code}
 				</b>{' '}
@@ -422,7 +492,7 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 							required
 							sx={{ mt: 1 }}
 							label="Force Order Reason"
-							placeholder="e.g. Stock not available — urgent client commitment, procure in parallel"
+							placeholder="e.g. Stock not available — urgent order commitment, procure in parallel"
 							value={forceReason}
 							onChange={(e) => setForceReason(e.target.value)}
 						/>
@@ -431,70 +501,156 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 			)}
 
 			{isAdmin && (
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<Autocomplete
-						multiple
-						loading={membersLoading}
-						noOptionsText="No company users found"
-						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-						options={members}
-						value={warehouseMembers}
-						onChange={(_, val) => setWarehouseMembers(val)}
-						getOptionLabel={(o) => `${o.name} (@${o.username})`}
-						isOptionEqualToValue={(a, b) => a.id === b.id}
-						renderInput={(params) => (
-							<TextField
-								{...params}
-								label="Allocate to Warehouse Team (Optional)"
-								placeholder="Select warehouse staff..."
-								helperText="Shows on their individual login to update Warehouse Status & dispatch."
-							/>
-						)}
-						renderTags={(val, getTagProps) =>
-							val.map((o, i) => (
-								<Chip
-									{...getTagProps({ index: i })}
-									key={o.id}
-									size="small"
-									color="warning"
-									variant="outlined"
-									label={`WH · ${o.name}`}
+				<Box
+					sx={{
+						p: 2,
+						borderRadius: 2.5,
+						border: '1px solid',
+						borderColor: 'divider',
+						bgcolor: 'action.hover'
+					}}
+				>
+					<Typography
+						variant="subtitle2"
+						sx={{ fontWeight: 700, mb: 0.5 }}
+					>
+						2. Allocate Job Worker &amp; Manager Follow-Up (One-Step Handoff)
+					</Typography>
+					<Typography
+						variant="caption"
+						color="text.secondary"
+						display="block"
+						sx={{ mb: 1.5 }}
+					>
+						Assign the Job Worker and the Warehouse / In-House Manager right here. Client names are
+						automatically hidden from managers.
+					</Typography>
+
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 mb-3">
+						<Autocomplete
+							multiple
+							size="small"
+							loading={membersLoading}
+							noOptionsText="No company users found"
+							slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+							options={members}
+							value={warehouseMembers}
+							onChange={(_, val) => setWarehouseMembers(val)}
+							getOptionLabel={(o) => `${o.name} (@${o.username})`}
+							isOptionEqualToValue={(a, b) => a.id === b.id}
+							renderInput={(params) => (
+								<TextField
+									{...params}
+									label="Warehouse Manager (BOM Material Issue & DC)"
+									placeholder="Select warehouse manager..."
+									helperText="Follows up this order, issues BOM raw materials & prints DC"
 								/>
-							))
-						}
-					/>
-					<Autocomplete
-						multiple
-						loading={membersLoading}
-						noOptionsText="No company users found"
-						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-						options={members}
-						value={managerMembers}
-						onChange={(_, val) => setManagerMembers(val)}
-						getOptionLabel={(o) => `${o.name} (@${o.username})`}
-						isOptionEqualToValue={(a, b) => a.id === b.id}
-						renderInput={(params) => (
-							<TextField
-								{...params}
-								label="Allocate to Managers (Optional)"
-								placeholder="Select managers..."
-								helperText="Shows on their individual login to update Manager Status & stages."
-							/>
-						)}
-						renderTags={(val, getTagProps) =>
-							val.map((o, i) => (
-								<Chip
-									{...getTagProps({ index: i })}
-									key={o.id}
-									size="small"
-									color="primary"
-									variant="outlined"
-									label={`Mgr · ${o.name}`}
+							)}
+							renderTags={(val, getTagProps) =>
+								val.map((o, i) => (
+									<Chip
+										{...getTagProps({ index: i })}
+										key={o.id}
+										size="small"
+										color="warning"
+										variant="outlined"
+										label={`WH · ${o.name}`}
+									/>
+								))
+							}
+						/>
+						<Autocomplete
+							multiple
+							size="small"
+							loading={membersLoading}
+							noOptionsText="No company users found"
+							slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+							options={members}
+							value={managerMembers}
+							onChange={(_, val) => setManagerMembers(val)}
+							getOptionLabel={(o) => `${o.name} (@${o.username})`}
+							isOptionEqualToValue={(a, b) => a.id === b.id}
+							renderInput={(params) => (
+								<TextField
+									{...params}
+									label="In-House Manager (Receive Output & Damaged/Missing QC)"
+									placeholder="Select in-house manager..."
+									helperText="Receives finished output & records damaged / missing pieces"
 								/>
-							))
-						}
-					/>
-				</div>
+							)}
+							renderTags={(val, getTagProps) =>
+								val.map((o, i) => (
+									<Chip
+										{...getTagProps({ index: i })}
+										key={o.id}
+										size="small"
+										color="primary"
+										variant="outlined"
+										label={`Mgr · ${o.name}`}
+									/>
+								))
+							}
+						/>
+					</div>
+
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+						<Autocomplete
+							size="small"
+							options={eligibleWorkers}
+							loading={workersLoading}
+							slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+							noOptionsText={
+								firstActiveRow
+									? `No active workers for "${firstActiveRow.name}"`
+									: 'No active workers found'
+							}
+							getOptionLabel={(o) => `${o.worker_code ?? ''} · ${o.name}${o.city ? ` (${o.city})` : ''}`}
+							isOptionEqualToValue={(a, b) => a.id === b.id}
+							value={eligibleWorkers.find((w) => w.id === initialWorkerId) ?? null}
+							onChange={(_, v) => setInitialWorkerId(v?.id ?? null)}
+							renderInput={(p) => (
+								<TextField
+									{...p}
+									label={`Allocate Job Worker (${firstActiveRow?.name ?? 'Stage 1'})`}
+									placeholder="Optional — assign now..."
+									helperText="Auto-assigns worker to first active stage"
+								/>
+							)}
+						/>
+						<Autocomplete
+							size="small"
+							disabled={!initialWorkerId}
+							options={eligibleTypes}
+							loading={typesLoading}
+							slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+							noOptionsText="No work types for this stage"
+							getOptionLabel={(o) => `${o.code} · ${o.name} (₹${fmtQty(o.default_rate, 2)})`}
+							isOptionEqualToValue={(a, b) => a.id === b.id}
+							value={eligibleTypes.find((t) => t.id === initialJobTypeId) ?? null}
+							onChange={(_, v) => setInitialJobTypeId(v?.id ?? null)}
+							renderInput={(p) => (
+								<TextField
+									{...p}
+									label="Job Work Type"
+									placeholder={initialWorkerId ? 'Pick work type...' : 'Select worker first'}
+								/>
+							)}
+						/>
+						<TextField
+							size="small"
+							disabled={!initialWorkerId}
+							label="Worker Rate (₹ / unit)"
+							type="number"
+							value={initialRate}
+							onChange={(e) => {
+								setInitialRate(e.target.value);
+								setInitialRateSource('Manual override');
+							}}
+							helperText={initialRateSource || 'Auto-fills from Worker Rate'}
+							slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
+						/>
+					</div>
+				</Box>
 			)}
 
 			{Number(fromStock) > 0 && (
