@@ -14,7 +14,7 @@ import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
-import TableFooter from '@mui/material/TableFooter';
+import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
@@ -23,6 +23,12 @@ import useParams from '@fuse/hooks/useParams';
 import useThemeMediaQuery from '@fuse/hooks/useThemeMediaQuery';
 
 import { useBOM } from '../../api/hooks/useBOMs';
+import {
+	computePerPiece,
+	formatSmartNum,
+	PlannerMaterialRow,
+	ProductionPlannerTable
+} from '../ui/BOMYieldCalculator';
 
 function BOMDetailHeader({ bom }: { bom: any }) {
 	return (
@@ -77,7 +83,9 @@ function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
 			<Typography variant="body2" color="text.secondary" sx={{ minWidth: 160 }}>
 				{label}
 			</Typography>
-			<Typography variant="body2" fontWeight={500}>{value || '—'}</Typography>
+			<Typography variant="body2" fontWeight={500}>
+				{value || '—'}
+			</Typography>
 		</div>
 	);
 }
@@ -85,14 +93,30 @@ function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
 function BOMDetailContent({ bom }: { bom: any }) {
 	const items = bom.bom_items || [];
 
-	const totalWeightG = items.reduce((sum: number, item: any) => {
-		return sum + (item.uom === 'g' ? Number(item.weight_grams) : 0);
-	}, 0);
+	const plannerRows: PlannerMaterialRow[] = items.map((item: any, idx: number) => {
+		const inp = Number(item.input_qty ?? 0);
+		const out = Number(item.output_pieces ?? 0);
+		const waste = Number(item.wastage_percent ?? 0);
+		const fallbackWg = Number(item.weight_grams ?? 0);
+		const perPieceQty = inp > 0 && out > 0 ? computePerPiece(inp, out, waste) : fallbackWg;
+		return {
+			key: item.id ?? idx,
+			name: item.raw_material_name || '',
+			code: item.raw_material_code || '',
+			uom: item.uom || 'PCS',
+			inputQty: inp > 0 ? inp : fallbackWg > 0 ? fallbackWg : 1,
+			outputPieces: out > 0 ? out : 1,
+			wastagePercent: waste,
+			perPieceQty
+		};
+	});
+
+	const rollLine = items.find((i: any) => (i.uom || '').toUpperCase() === 'ROLL');
 
 	return (
 		<div className="flex flex-col gap-6 p-4 sm:p-6">
 			{/* ── Header Info ── */}
-			<Paper variant="outlined" sx={{ p: 2 }}>
+			<Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }}>
 				<Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1.5 }}>
 					BOM Details
 				</Typography>
@@ -100,14 +124,29 @@ function BOMDetailContent({ bom }: { bom: any }) {
 					<div>
 						<InfoRow label="BOM Code" value={bom.bom_code} />
 						<InfoRow label="Version" value={`v${bom.version}`} />
-						<InfoRow label="Status" value={
-							<Chip
-								label={bom.is_active ? 'Active' : 'Inactive'}
-								color={bom.is_active ? 'success' : 'default'}
-								size="small"
+						<InfoRow
+							label="Status"
+							value={
+								<Chip
+									label={bom.is_active ? 'Active' : 'Inactive'}
+									color={bom.is_active ? 'success' : 'default'}
+									size="small"
+								/>
+							}
+						/>
+						{rollLine && (
+							<InfoRow
+								label="1 Roll Yield"
+								value={
+									<Chip
+										size="small"
+										color="success"
+										label={`1 ROLL → ${formatSmartNum(Number(rollLine.pieces_per_unit || 0), 1)} net pcs (${formatSmartNum(Number(rollLine.output_pieces || 0), 0)} gross, ${Number(rollLine.wastage_percent || 0)}% waste)`}
+										sx={{ fontWeight: 700 }}
+									/>
+								}
 							/>
-						} />
-						<InfoRow label="Total Weight" value={`${Number(bom.total_weight_grams).toFixed(3)} g`} />
+						)}
 					</div>
 					<div>
 						<InfoRow label="Finished Item" value={`${bom.item_name} (${bom.item_code})`} />
@@ -115,7 +154,9 @@ function BOMDetailContent({ bom }: { bom: any }) {
 							label="Variant"
 							value={
 								bom.variant_attributes?.length
-									? bom.variant_attributes.map((a: any) => `${a.attribute}: ${a.value}`).join(' / ')
+									? bom.variant_attributes
+											.map((a: any) => `${a.attribute}: ${a.value}`)
+											.join(' / ')
 									: '—'
 							}
 						/>
@@ -141,104 +182,112 @@ function BOMDetailContent({ bom }: { bom: any }) {
 				)}
 			</Paper>
 
-			{/* ── Raw Materials ── */}
-			<Paper variant="outlined">
+			{/* ── Raw Materials (Yield & Per-Piece Spec) ── */}
+			<Paper variant="outlined" sx={{ borderRadius: 2.5, overflow: 'hidden' }}>
 				<Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 2, py: 1.5 }}>
 					<Typography variant="subtitle1" fontWeight={700}>
-						Raw Materials
+						Raw Material Consumption &amp; Yield
 					</Typography>
-					<Chip label={`${items.length} item${items.length !== 1 ? 's' : ''}`} size="small" variant="outlined" />
+					<Chip label={`${items.length} material${items.length !== 1 ? 's' : ''}`} size="small" variant="outlined" />
 				</Stack>
 				<Divider />
-				<Table size="small">
-					<TableHead>
-						<TableRow sx={{ bgcolor: 'grey.50' }}>
-							<TableCell sx={{ fontWeight: 600 }}>#</TableCell>
-							<TableCell sx={{ fontWeight: 600 }}>Raw Material</TableCell>
-							<TableCell sx={{ fontWeight: 600 }}>Code</TableCell>
-							<TableCell sx={{ fontWeight: 600 }}>Type</TableCell>
-							<TableCell sx={{ fontWeight: 600 }}>Supplier</TableCell>
-							<TableCell sx={{ fontWeight: 600 }} align="right">Quantity</TableCell>
-							<TableCell sx={{ fontWeight: 600 }}>UOM</TableCell>
-							{totalWeightG > 0 && (
-								<TableCell sx={{ fontWeight: 600 }} align="right">% Weight</TableCell>
-							)}
-							<TableCell sx={{ fontWeight: 600 }}>Remarks</TableCell>
-						</TableRow>
-					</TableHead>
-					<TableBody>
-						{items.map((item: any, idx: number) => (
-							<TableRow key={item.id ?? idx} hover>
-								<TableCell>{idx + 1}</TableCell>
-								<TableCell>
-									<Typography variant="body2" fontWeight={500}>
-										{item.raw_material_name}
-									</Typography>
+				<TableContainer>
+					<Table size="small">
+						<TableHead>
+							<TableRow sx={{ bgcolor: 'action.hover' }}>
+								<TableCell sx={{ fontWeight: 700 }}>#</TableCell>
+								<TableCell sx={{ fontWeight: 700 }}>Raw Material</TableCell>
+								<TableCell sx={{ fontWeight: 700 }}>Input → Output</TableCell>
+								<TableCell sx={{ fontWeight: 700 }} align="right">
+									Wastage %
 								</TableCell>
-								<TableCell>
-									<Typography variant="body2" color="text.secondary">
-										{item.raw_material_code}
-									</Typography>
+								<TableCell sx={{ fontWeight: 700 }} align="right">
+									Net Yield / 1 Unit
 								</TableCell>
-								<TableCell>
-									<Chip
-										label={item.raw_material_type || '—'}
-										size="small"
-										variant="outlined"
-									/>
+								<TableCell sx={{ fontWeight: 700 }} align="right">
+									Exact / 1 Piece
 								</TableCell>
-								<TableCell>
-									<Typography variant="body2" color="text.secondary">
-										{item.supplier_name
-											? `${item.supplier_code} – ${item.supplier_name}`
-											: '—'}
-									</Typography>
+								<TableCell sx={{ fontWeight: 700 }} align="right">
+									Per 1,000 Pieces
 								</TableCell>
-								<TableCell align="right">
-									<Typography variant="body2" className="font-mono font-semibold">
-										{Number(item.weight_grams).toLocaleString(undefined, { maximumFractionDigits: 3 })}
-									</Typography>
-								</TableCell>
-								<TableCell>{item.uom}</TableCell>
-								{totalWeightG > 0 && (
-									<TableCell align="right">
-										<Typography variant="body2" color="text.secondary" className="font-mono">
-											{item.weight_percentage && item.weight_percentage !== '—'
-												? `${item.weight_percentage}%`
-												: '—'}
-										</Typography>
-									</TableCell>
-								)}
-								<TableCell>
-									<Typography variant="body2" color="text.secondary">
-										{item.remarks || '—'}
-									</Typography>
-								</TableCell>
+								<TableCell sx={{ fontWeight: 700 }}>Remarks</TableCell>
 							</TableRow>
-						))}
-					</TableBody>
-					<TableFooter>
-						<TableRow>
-							<TableCell colSpan={totalWeightG > 0 ? 8 : 7}>
-								<Typography variant="body2" fontWeight={600}>
-									Total Weight
-								</Typography>
-							</TableCell>
-							<TableCell colSpan={2}>
-								<Typography variant="body2" fontWeight={700} className="font-mono" color="primary">
-									{Number(bom.total_weight_grams).toFixed(3)} g
-									<Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-										({(Number(bom.total_weight_grams) / 1000).toFixed(3)} kg)
-									</Typography>
-								</Typography>
-							</TableCell>
-						</TableRow>
-					</TableFooter>
-				</Table>
+						</TableHead>
+						<TableBody>
+							{items.map((item: any, idx: number) => {
+								const inp = Number(item.input_qty ?? item.weight_grams ?? 0);
+								const out = Number(item.output_pieces ?? 1);
+								const waste = Number(item.wastage_percent ?? 0);
+								const perPc = Number(item.weight_grams ?? 0);
+								const pcsPerUnit =
+									Number(item.pieces_per_unit) || (perPc > 0 ? 1 / perPc : 0);
+								const per1000 =
+									Number(item.units_per_1000) || perPc * 1000;
+
+								return (
+									<TableRow key={item.id ?? idx} hover>
+										<TableCell>{idx + 1}</TableCell>
+										<TableCell>
+											<Typography variant="body2" fontWeight={600}>
+												{item.raw_material_name}
+											</Typography>
+											<Typography variant="caption" color="text.secondary">
+												{item.raw_material_code}
+												{item.supplier_name ? ` · ${item.supplier_name}` : ''}
+											</Typography>
+										</TableCell>
+										<TableCell>
+											<Chip
+												size="small"
+												variant="outlined"
+												color={item.uom?.toUpperCase() === 'ROLL' ? 'primary' : 'default'}
+												label={`${formatSmartNum(inp, 2)} ${item.uom} → ${formatSmartNum(out, 2)} pcs`}
+												sx={{ fontWeight: 700 }}
+											/>
+										</TableCell>
+										<TableCell align="right" className="font-mono">
+											{waste > 0 ? `${waste}%` : '—'}
+										</TableCell>
+										<TableCell align="right">
+											<Typography
+												variant="body2"
+												className="font-mono"
+												sx={{ fontWeight: 800, color: 'success.main' }}
+											>
+												{formatSmartNum(pcsPerUnit, 1)} pcs / 1 {item.uom}
+											</Typography>
+										</TableCell>
+										<TableCell align="right" className="font-mono">
+											{perPc.toFixed(6)} {item.uom}
+										</TableCell>
+										<TableCell align="right" className="font-mono">
+											<b>{formatSmartNum(per1000, 2)}</b> {item.uom}
+										</TableCell>
+										<TableCell>
+											<Typography variant="caption" color="text.secondary">
+												{item.remarks || '—'}
+											</Typography>
+										</TableCell>
+									</TableRow>
+								);
+							})}
+						</TableBody>
+					</Table>
+				</TableContainer>
 			</Paper>
 
+			{/* ── Interactive Production Planner (Order Pieces <-> Rolls) ── */}
+			{plannerRows.length > 0 && (
+				<Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }}>
+					<Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1.5 }}>
+						Interactive Material Calculator (Order Pieces ↔ Rolls)
+					</Typography>
+					<ProductionPlannerTable rows={plannerRows} defaultOrderQty={1000} />
+				</Paper>
+			)}
+
 			{/* ── Audit ── */}
-			<Paper variant="outlined" sx={{ p: 2 }}>
+			<Paper variant="outlined" sx={{ p: 2, borderRadius: 2.5 }}>
 				<Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
 					Audit
 				</Typography>

@@ -15,12 +15,28 @@ export const ItemAttributeValueSchema = z.object({
 });
 
 export const BOMItemSchema = z.object({
-	raw_material: z.number({ required_error: 'Raw material is required' }),
+	raw_material: z.number({ required_error: 'Raw material is required' }).min(1, 'Select a raw material'),
 	supplier: z.number().nullable().optional(),
-	weight_grams: z
+	input_qty: z
 		.union([z.string(), z.number()])
-		.refine((v) => Number(v) > 0, { message: 'Quantity must be greater than 0' }),
-	uom: z.string().min(1, 'UOM is required').default('g'),
+		.optional()
+		.refine((v) => v === undefined || v === '' || Number(v) > 0, {
+			message: 'Input qty must be greater than 0'
+		}),
+	output_pieces: z
+		.union([z.string(), z.number()])
+		.optional()
+		.refine((v) => v === undefined || v === '' || Number(v) > 0, {
+			message: 'Pieces produced must be greater than 0'
+		}),
+	wastage_percent: z
+		.union([z.string(), z.number()])
+		.optional()
+		.refine((v) => v === undefined || v === '' || (Number(v) >= 0 && Number(v) < 100), {
+			message: 'Wastage must be 0–99%'
+		}),
+	weight_grams: z.union([z.string(), z.number()]).optional(),
+	uom: z.string().min(1, 'UOM is required').default('PCS'),
 	remarks: z.string().max(255).optional().default('')
 });
 

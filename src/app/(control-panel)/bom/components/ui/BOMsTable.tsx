@@ -117,14 +117,41 @@ function BOMsTable() {
 				)
 			},
 			{
-				accessorKey: 'total_weight_grams',
-				header: 'Total Weight',
-				size: 140,
-				Cell: ({ row }) => (
-					<Typography variant="body2" fontFamily="monospace">
-						{Number(row.original.total_weight_grams).toFixed(3)} g
-					</Typography>
-				)
+				id: 'yield_summary',
+				header: 'Roll / Material Yield',
+				size: 210,
+				Cell: ({ row }) => {
+					const items = row.original.bom_items || [];
+					const rollLine = items.find((i) => (i.uom || '').toUpperCase() === 'ROLL');
+					if (rollLine) {
+						const netPcs =
+							Number(rollLine.pieces_per_unit) ||
+							(Number(rollLine.weight_grams) > 0 ? 1 / Number(rollLine.weight_grams) : 0);
+						return (
+							<Chip
+								size="small"
+								color="primary"
+								variant="outlined"
+								label={`1 ROLL → ${Math.floor(netPcs).toLocaleString('en-IN')} net pcs`}
+								sx={{ fontWeight: 700, fontFamily: 'monospace' }}
+							/>
+						);
+					}
+					const first = items[0];
+					if (first) {
+						return (
+							<Typography variant="caption" fontFamily="monospace" fontWeight={600}>
+								{Number(first.input_qty ?? first.weight_grams)} {first.uom} →{' '}
+								{Number(first.output_pieces ?? 1)} pcs
+							</Typography>
+						);
+					}
+					return (
+						<Typography variant="body2" color="text.secondary">
+							—
+						</Typography>
+					);
+				}
 			},
 			{
 				accessorKey: 'raw_material_count',
@@ -154,11 +181,12 @@ function BOMsTable() {
 		[]
 	);
 
-	const totalWeight = useMemo(() => {
-		return bomsData?.results?.reduce(
-			(sum, b) => sum + Number(b.total_weight_grams ?? 0),
-			0
-		) ?? 0;
+	const rollBasedCount = useMemo(() => {
+		return (
+			bomsData?.results?.filter((b) =>
+				(b.bom_items || []).some((i) => (i.uom || '').toUpperCase() === 'ROLL')
+			).length ?? 0
+		);
 	}, [bomsData]);
 
 	const hasActiveFilters =
@@ -167,8 +195,8 @@ function BOMsTable() {
 	return (
 		<BOMShell
 			icon="lucide:layers"
-			title="Bill of Materials"
-			subtitle="Manage weight-based BOMs for finished products"
+			title="Bill of Materials (BOM)"
+			subtitle="Define practical yield-based BOMs (e.g. 1 Roll → Pieces + Wastage) for zipper production & job work"
 			kpis={[
 				{
 					label: 'Total BOMs',
@@ -183,16 +211,18 @@ function BOMsTable() {
 					tint: 'rgba(16, 185, 129, 0.12)'
 				},
 				{
+					label: 'Roll-Based BOMs',
+					value: rollBasedCount,
+					icon: 'lucide:calculator',
+					color: '#2563eb',
+					tint: 'rgba(37, 99, 235, 0.12)'
+				},
+				{
 					label: 'Inactive',
 					value: bomsData?.results?.filter(b => !b.is_active).length ?? 0,
 					icon: 'lucide:circle-x',
 					color: '#ef4444',
 					tint: 'rgba(239, 68, 68, 0.12)'
-				},
-				{
-					label: 'Total Weight (page)',
-					value: `${totalWeight.toFixed(0)} g`,
-					icon: 'lucide:weight'
 				}
 			]}
 			actions={

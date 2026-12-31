@@ -33,34 +33,62 @@ function BOMHeader() {
 
 	const { bom_code, item_name } = watch();
 
+	function buildLinesPayload(items: BOM['bom_items']): BOMItemWrite[] {
+		return (items || []).map((line): BOMItemWrite => {
+			const inp = Number(line.input_qty ?? 0);
+			const out = Number(line.output_pieces ?? 0);
+			const waste = Number(line.wastage_percent ?? 0);
+			if (inp > 0 && out > 0) {
+				const perPiece = ((inp / out) * (1 + waste / 100)).toFixed(6);
+				return {
+					raw_material_id: line.raw_material,
+					supplier_id: line.supplier ?? null,
+					input_qty: inp,
+					output_pieces: out,
+					wastage_percent: waste,
+					weight_grams: perPiece,
+					uom: line.uom || 'PCS',
+					remarks: line.remarks || ''
+				};
+			}
+			return {
+				raw_material_id: line.raw_material,
+				supplier_id: line.supplier ?? null,
+				weight_grams: line.weight_grams,
+				uom: line.uom || 'PCS',
+				remarks: line.remarks || ''
+			};
+		});
+	}
+
 	function handleCreate() {
 		const data = getValues();
+		if (!data.item) {
+			enqueueSnackbar('Select a Finished Item first', { variant: 'warning' });
+			return;
+		}
+		if (!data.bom_items?.length) {
+			enqueueSnackbar('Add at least one raw material line', { variant: 'warning' });
+			return;
+		}
 		const payload: BOMCreatePayload = {
 			item_id: data.item,
 			item_variant_id: data.item_variant || null,
 			supplier_id: data.supplier || null,
 			customer_ids: data.customers || [],
-			bom_items: (data.bom_items || []).map(
-				(line): BOMItemWrite => ({
-					raw_material_id: line.raw_material,
-					supplier_id: line.supplier ?? null,
-					weight_grams: line.weight_grams,
-					uom: line.uom || 'g',
-					remarks: line.remarks || ''
-				})
-			),
+			bom_items: buildLinesPayload(data.bom_items),
 			remarks: data.remarks || ''
 		};
 
 		createBOM(payload, {
 			onSuccess: (response) => {
-				enqueueSnackbar('BOM created', { variant: 'success' });
+				enqueueSnackbar('BOM created with exact yield calculation', { variant: 'success' });
 				navigate(`/apps/bom/boms/${response.id}`);
 			},
 			onError: async (error: HTTPError) => {
 				const errData = (await error.response.json()) as DRFError;
 				setDRFErrors(errData, setError);
-				enqueueSnackbar('Failed to create BOM', { variant: 'error' });
+				enqueueSnackbar('Failed to create BOM — check required fields', { variant: 'error' });
 			}
 		});
 	}
@@ -71,26 +99,18 @@ function BOMHeader() {
 			item_variant_id: data.item_variant ?? null,
 			supplier_id: data.supplier ?? null,
 			customer_ids: data.customers || [],
-			bom_items: (data.bom_items || []).map(
-				(line): BOMItemWrite => ({
-					raw_material_id: line.raw_material,
-					supplier_id: line.supplier ?? null,
-					weight_grams: line.weight_grams,
-					uom: line.uom || 'g',
-					remarks: line.remarks || ''
-				})
-			),
+			bom_items: buildLinesPayload(data.bom_items),
 			remarks: data.remarks || ''
 		};
 
 		saveBOM(
 			{ id: Number(bomId), data: payload },
 			{
-				onSuccess: () => enqueueSnackbar('BOM saved', { variant: 'success' }),
+				onSuccess: () => enqueueSnackbar('BOM saved with exact yield calculation', { variant: 'success' }),
 				onError: async (error: HTTPError) => {
 					const errData = (await error.response.json()) as DRFError;
 					setDRFErrors(errData, setError);
-					enqueueSnackbar('Failed to save BOM', { variant: 'error' });
+					enqueueSnackbar('Failed to save BOM — check required fields', { variant: 'error' });
 				}
 			}
 		);

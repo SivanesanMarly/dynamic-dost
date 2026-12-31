@@ -76,9 +76,14 @@ export interface BOMItem {
 	supplier?: number | null;
 	supplier_name?: string;
 	supplier_code?: string;
+	input_qty?: string | number;
+	output_pieces?: string | number;
+	wastage_percent?: string | number;
 	weight_grams: string | number;
 	uom: string;
 	weight_percentage?: string;
+	pieces_per_unit?: string;
+	units_per_1000?: string;
 	remarks: string;
 }
 
@@ -156,7 +161,10 @@ export type PaginatedResponse<T> = {
 export interface BOMItemWrite {
 	raw_material_id: number;
 	supplier_id?: number | null;
-	weight_grams: number | string;
+	input_qty?: number | string;
+	output_pieces?: number | string;
+	wastage_percent?: number | string;
+	weight_grams?: number | string;
 	uom: string;
 	remarks?: string;
 }
