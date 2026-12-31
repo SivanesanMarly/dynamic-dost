@@ -976,73 +976,138 @@ export default function JobWorkOperationsView() {
 												align="right"
 												sx={{ fontWeight: 700 }}
 											>
-												Good / Waste / Rej
+												Good / Dmg / Miss
 											</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Yield</TableCell>
 											<TableCell
 												align="right"
 												sx={{ fontWeight: 700 }}
 											>
-												Gross Value
+												Net Payable
 											</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Billing</TableCell>
 										</TableRow>
 									</TableHead>
 									<TableBody>
-										{filteredReceipts.map((x) => (
-											<TableRow
-												key={x.id}
-												hover
-											>
-												<TableCell>
-													<b>{x.receipt_number}</b>
-												</TableCell>
-												<TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(x.receipt_date)}</TableCell>
-												<TableCell>
-													<Typography
-														component={Link}
-														to={`/apps/jobwork/orders/${x.order_id}`}
-														sx={{ fontWeight: 600, fontSize: 13 }}
-													>
-														{x.order_number}
-													</Typography>
-													<Typography
-														variant="caption"
-														color="text.secondary"
-														sx={{ display: 'block' }}
-													>
-														{x.stage_name}
-													</Typography>
-												</TableCell>
-												<TableCell>{x.worker_name}</TableCell>
-												<TableCell>{x.output_product_name}</TableCell>
-												<TableCell align="right">
-													<b>{fmtQty(x.good_qty)}</b> / {fmtQty(x.waste_qty)} /{' '}
-													{fmtQty(x.rejected_qty)} {x.uom_code}
-												</TableCell>
-												<TableCell>
-													<YieldChip pct={x.yield_percent} />
-												</TableCell>
-												<TableCell align="right">{fmtCurrency(x.gross_value)}</TableCell>
-												<TableCell>
-													{x.is_billed ? (
-														<Chip
-															size="small"
-															color="success"
-															variant="outlined"
-															label={x.bill_number || 'Billed'}
-														/>
-													) : (
-														<Chip
-															size="small"
-															color="warning"
-															variant="outlined"
-															label="Unbilled"
-														/>
-													)}
-												</TableCell>
-											</TableRow>
-										))}
+										{filteredReceipts.map((x) => {
+											const dmg = Number(x.damaged_qty || 0);
+											const mis = Number(x.missing_qty || 0);
+											const ded = Number(x.shortage_deduction || 0);
+											const netVal = Number(
+												x.net_billable_value ?? Math.max(0, Number(x.gross_value || 0) - ded)
+											);
+											return (
+												<TableRow
+													key={x.id}
+													hover
+												>
+													<TableCell>
+														<b>{x.receipt_number}</b>
+														{x.received_by_name && (
+															<Typography
+																variant="caption"
+																color="text.secondary"
+																sx={{ display: 'block' }}
+															>
+																By: {x.received_by_name}
+															</Typography>
+														)}
+													</TableCell>
+													<TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(x.receipt_date)}</TableCell>
+													<TableCell>
+														<Typography
+															component={Link}
+															to={`/apps/jobwork/orders/${x.order_id}`}
+															sx={{ fontWeight: 600, fontSize: 13 }}
+														>
+															{x.order_number}
+														</Typography>
+														<Typography
+															variant="caption"
+															color="text.secondary"
+															sx={{ display: 'block' }}
+														>
+															{x.stage_name}
+														</Typography>
+													</TableCell>
+													<TableCell>{x.worker_name}</TableCell>
+													<TableCell>{x.output_product_name}</TableCell>
+													<TableCell align="right">
+														<Box>
+															<b>{fmtQty(x.good_qty)}</b> {x.uom_code}
+															{(dmg > 0 || mis > 0) && (
+																<Stack
+																	direction="row"
+																	spacing={0.5}
+																	justifyContent="flex-end"
+																	sx={{ mt: 0.25 }}
+																>
+																	{dmg > 0 && (
+																		<Chip
+																			size="small"
+																			color="warning"
+																			variant="outlined"
+																			label={`Dmg ${fmtQty(dmg)}`}
+																			sx={{ height: 18, fontSize: 10, fontWeight: 700 }}
+																		/>
+																	)}
+																	{mis > 0 && (
+																		<Chip
+																			size="small"
+																			color="error"
+																			variant="outlined"
+																			label={`Miss ${fmtQty(mis)}`}
+																			sx={{ height: 18, fontSize: 10, fontWeight: 700 }}
+																		/>
+																	)}
+																</Stack>
+															)}
+															{(Number(x.waste_qty || 0) > 0 || Number(x.rejected_qty || 0) > 0) && (
+																<Typography
+																	variant="caption"
+																	color="text.secondary"
+																	sx={{ display: 'block' }}
+																>
+																	Waste {fmtQty(x.waste_qty)} · Rej {fmtQty(x.rejected_qty)}
+																</Typography>
+															)}
+														</Box>
+													</TableCell>
+													<TableCell>
+														<YieldChip pct={x.yield_percent} />
+													</TableCell>
+													<TableCell align="right">
+														<b>{fmtCurrency(netVal)}</b>
+														{ded > 0 && (
+															<Typography
+																variant="caption"
+																color="error.main"
+																sx={{ display: 'block' }}
+															>
+																Gross {fmtCurrency(x.gross_value)} − {fmtCurrency(ded)}
+															</Typography>
+														)}
+													</TableCell>
+													<TableCell>
+														{x.is_billed ? (
+															<Chip
+																size="small"
+																color="success"
+																variant="outlined"
+																label={x.bill_number || 'Billed'}
+															/>
+														) : (
+															<Chip
+																size="small"
+																color="warning"
+																variant="outlined"
+																label="Unbilled"
+															/>
+														)}
+													</TableCell>
+												</TableRow>
+											);
+										})}
 										{filteredReceipts.length === 0 && (
 											<EmptyRow
 												colSpan={9}
@@ -1109,7 +1174,8 @@ export default function JobWorkOperationsView() {
 														color="text.secondary"
 														sx={{ display: 'block' }}
 													>
-														{s.stage_name} · {s.customer_name}
+														{s.stage_name}
+														{s.customer_name ? ` · ${s.customer_name}` : ''}
 													</Typography>
 												</TableCell>
 												<TableCell sx={{ whiteSpace: 'nowrap' }}>

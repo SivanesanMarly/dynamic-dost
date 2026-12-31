@@ -139,7 +139,7 @@ function JobWorkOrderCreateView() {
 						loading={loadingSO}
 						noOptionsText="No approved sales orders found — approve a Sales Order first"
 						getOptionLabel={(o) =>
-							`${o.order_number} · ${o.customer_name}${o.customer_po_ref ? ` · PO ${o.customer_po_ref}` : ''}`
+							`${o.order_number}${o.customer_name ? ` · ${o.customer_name}` : ''}${o.customer_po_ref ? ` · PO ${o.customer_po_ref}` : ''}`
 						}
 						isOptionEqualToValue={(a, b) => a.id === b.id}
 						value={soValue}
@@ -234,14 +234,18 @@ function JobWorkOrderCreateView() {
 								label="Sales order"
 								value={check.sales_order_number}
 							/>
-							<Info
-								label="Customer"
-								value={check.customer_name}
-							/>
-							<Info
-								label="Customer PO"
-								value={check.customer_po_ref || '—'}
-							/>
+							{check.customer_name && (
+								<Info
+									label="Customer"
+									value={check.customer_name}
+								/>
+							)}
+							{check.customer_name && (
+								<Info
+									label="Customer PO"
+									value={check.customer_po_ref || '—'}
+								/>
+							)}
 							<Info
 								label="Delivery date"
 								value={fmtDate(check.delivery_date)}

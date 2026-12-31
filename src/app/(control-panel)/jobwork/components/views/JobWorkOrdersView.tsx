@@ -49,6 +49,7 @@ function JobWorkOrdersView() {
 	const perms = useJobWorkPerms();
 	const { data: statusInfo } = useJobWorkStatus();
 	const isAdmin = !!statusInfo?.is_admin;
+	const canSeeClients = statusInfo?.can_view_client_details ?? perms.canViewClientDetails;
 	const allocRoles = statusInfo?.allocation_roles;
 
 	const [dateRange, setDateRange] = useState<DateRangeValue>({ date_from: '', date_to: '' });
@@ -134,7 +135,7 @@ function JobWorkOrdersView() {
 						color="text.secondary"
 					>
 						{r.sales_order_number || 'Direct Force Order'}
-						{r.customer_po_ref ? ` · PO ${r.customer_po_ref}` : ''}
+						{canSeeClients && r.customer_po_ref ? ` · PO ${r.customer_po_ref}` : ''}
 						{r.department_name ? ` · Dept: ${r.department_name}` : ''}
 					</Typography>
 				</Box>
@@ -148,7 +149,7 @@ function JobWorkOrdersView() {
 				</Typography>
 			)
 		},
-		{ header: 'Customer', render: (r) => r.customer_name },
+		...(canSeeClients ? [{ header: 'Customer', render: (r: JobWorkOrder) => r.customer_name || '—' }] : []),
 		{
 			header: 'Item',
 			render: (r) => (

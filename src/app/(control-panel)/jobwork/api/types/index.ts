@@ -333,6 +333,10 @@ export interface CreateJobWorkOrderInput {
 	assigned_members?: number[];
 	warehouse_members?: number[];
 	manager_members?: number[];
+	initial_worker?: number | null;
+	initial_job_type?: number | null;
+	initial_rate?: Decimal | null;
+	initial_assignment_notes?: string;
 	force_order?: boolean;
 	force_reason?: string;
 	remarks?: string;
@@ -363,6 +367,7 @@ export interface SalesOrderOption {
 /* ───────────────────────── Setup / status ───────────────────────── */
 export interface JobWorkStatus {
 	is_admin: boolean;
+	can_view_client_details?: boolean;
 	permissions_ready: boolean;
 	missing_permissions: string[];
 	categories_count: number;
@@ -418,6 +423,8 @@ export interface JobWorkAssignment {
 	uom_code: string;
 	assigned_qty: Decimal;
 	received_qty: Decimal;
+	damaged_qty?: Decimal;
+	missing_qty?: Decimal;
 	pending_qty: Decimal;
 	rate: Decimal;
 	estimated_cost: Decimal;
@@ -426,7 +433,9 @@ export interface JobWorkAssignment {
 	due_date: string | null;
 	notes: string;
 	issues_count: number;
+	issue_dcs?: { id: number; issue_number: string; issue_date: string }[];
 	receipts_count: number;
+	can_receive_output?: boolean;
 	cancelled_at: string | null;
 	cancel_reason: string;
 	created_at: string;
@@ -511,13 +520,19 @@ export interface JobWorkReceipt {
 	uom_code: string;
 	receipt_date: string;
 	good_qty: Decimal;
+	damaged_qty?: Decimal;
+	missing_qty?: Decimal;
 	waste_qty: Decimal;
 	rejected_qty: Decimal;
+	damage_deduction_rate?: Decimal;
+	missing_deduction_rate?: Decimal;
+	damage_notes?: string;
 	yield_percent: number;
 	rolls_used: Decimal;
 	pullers_used: Decimal;
 	gross_value: Decimal;
 	shortage_deduction: Decimal;
+	net_billable_value?: Decimal;
 	is_billed: boolean;
 	bill_number: string | null;
 	remarks: string;
@@ -600,6 +615,9 @@ export interface JobWorkBillLine {
 	output_product_name: string;
 	uom_code: string;
 	qty: Decimal;
+	damaged_qty?: Decimal;
+	missing_qty?: Decimal;
+	damage_notes?: string;
 	rate: Decimal;
 	amount: Decimal;
 	deduction: Decimal;
@@ -829,6 +847,8 @@ export interface JobWorkDashboard {
 		total_good_qty: Decimal;
 		total_waste_qty: Decimal;
 		total_rejected_qty: Decimal;
+		total_damaged_qty?: Decimal;
+		total_missing_qty?: Decimal;
 		overall_yield_percent: number;
 		unbilled_receipts_count: number;
 		draft_bills_payable: Decimal;

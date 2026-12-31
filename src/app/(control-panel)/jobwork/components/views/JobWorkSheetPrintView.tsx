@@ -138,9 +138,13 @@ export default function JobWorkSheetPrintView() {
 						<div style={{ fontSize: 11, color: '#64748B' }}>{sheet.product_code}</div>
 					</div>
 					<div>
-						<div style={{ fontSize: 10, color: '#64748B', fontWeight: 700 }}>SALES ORDER & CUSTOMER</div>
-						<div style={{ fontWeight: 700, marginTop: 2 }}>{sheet.sales_order_number}</div>
-						<div style={{ fontSize: 11, color: '#64748B' }}>{sheet.customer_name}</div>
+						<div style={{ fontSize: 10, color: '#64748B', fontWeight: 700 }}>
+							{sheet.customer_name ? 'SALES ORDER & CUSTOMER' : 'SALES ORDER REF'}
+						</div>
+						<div style={{ fontWeight: 700, marginTop: 2 }}>{sheet.sales_order_number || '—'}</div>
+						{sheet.customer_name && (
+							<div style={{ fontSize: 11, color: '#64748B' }}>{sheet.customer_name}</div>
+						)}
 					</div>
 					<div>
 						<div style={{ fontSize: 10, color: '#64748B', fontWeight: 700 }}>STAGE & BOM</div>

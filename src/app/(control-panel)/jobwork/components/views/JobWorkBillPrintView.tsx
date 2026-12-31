@@ -233,7 +233,16 @@ export default function JobWorkBillPrintView() {
 									<div style={{ fontSize: 10, color: '#6B7280' }}>{l.output_product_name}</div>
 								</td>
 								<td style={{ textAlign: 'right', padding: '8px 8px' }}>
-									{fmtQty(l.qty)} {l.uom_code}
+									<div>
+										{fmtQty(l.qty)} {l.uom_code}
+									</div>
+									{(Number(l.damaged_qty || 0) > 0 || Number(l.missing_qty || 0) > 0) && (
+										<div style={{ fontSize: 10, color: '#B45309' }}>
+											{Number(l.damaged_qty || 0) > 0 ? `Dmg: ${fmtQty(l.damaged_qty)}` : ''}
+											{Number(l.damaged_qty || 0) > 0 && Number(l.missing_qty || 0) > 0 ? ' · ' : ''}
+											{Number(l.missing_qty || 0) > 0 ? `Miss: ${fmtQty(l.missing_qty)}` : ''}
+										</div>
+									)}
 								</td>
 								<td style={{ textAlign: 'right', padding: '8px 8px' }}>{fmtCurrency(l.rate)}</td>
 								<td style={{ textAlign: 'right', padding: '8px 8px' }}>{fmtCurrency(l.amount)}</td>

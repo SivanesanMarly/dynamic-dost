@@ -209,7 +209,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/delivery/pre-delivery',
 				end: true,
-				auth: ['admin', 'perm:inventory.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'apps.delivery.customer-dc',
@@ -217,7 +217,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/delivery/customer-dc',
 				end: true,
-				auth: ['admin', 'perm:inventory.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'apps.delivery.job-work',
@@ -225,7 +225,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/delivery/job-work',
 				end: true,
-				auth: ['admin', 'perm:inventory.view']
+				auth: ['admin', 'perm:inventory.view', 'perm:jobwork.view']
 			}
 		]
 	},
@@ -234,7 +234,7 @@ const navigationConfig: FuseNavItemType[] = [
 		title: 'Sales',
 		type: 'collapse',
 		icon: 'lucide:receipt',
-		auth: ['admin', 'perm:customers.view'],
+		auth: ['admin', 'sales', 'accounts', 'perm:customers.view'],
 		children: [
 			{
 				id: 'apps.sales.pre-dc',
@@ -242,7 +242,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/delivery/pre-delivery',
 				end: true,
-				auth: ['admin', 'perm:inventory.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'apps.sales.dc',
@@ -250,7 +250,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/delivery/customer-dc',
 				end: true,
-				auth: ['admin', 'perm:inventory.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'apps.sales.print-dc',
@@ -258,7 +258,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/delivery/customer-dc',
 				end: true,
-				auth: ['admin', 'perm:inventory.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'apps.sales.create-invoice',
@@ -266,7 +266,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/sales/create-invoice-from-deliveries',
 				end: true,
-				auth: ['admin', 'perm:customers.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'apps.sales.manage-invoices',
@@ -274,7 +274,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/sales/invoices',
 				end: true,
-				auth: ['admin', 'perm:customers.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'apps.sales.print-invoice',
@@ -282,7 +282,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/sales/print-invoices',
 				end: true,
-				auth: ['admin', 'perm:customers.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			}
 		]
 	},
@@ -364,7 +364,7 @@ const navigationConfig: FuseNavItemType[] = [
 		title: 'Customers',
 		type: 'collapse',
 		icon: 'lucide:user-check',
-		auth: ['admin', 'perm:customers.view'],
+		auth: ['admin', 'sales', 'accounts', 'perm:customers.view'],
 		children: [
 			{
 				id: 'customers.list',
@@ -372,7 +372,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/customers/list',
 				end: true,
-				auth: ['admin', 'perm:customers.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'customers.rate-master',
@@ -380,7 +380,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/customer-rates/list',
 				end: true,
-				auth: ['admin', 'perm:customers.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'customers.sales-orders',
@@ -388,7 +388,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/sales-orders/list',
 				end: true,
-				auth: ['admin', 'perm:customers.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			},
 			{
 				id: 'customers.proforma-invoices',
@@ -396,7 +396,7 @@ const navigationConfig: FuseNavItemType[] = [
 				type: 'item',
 				url: '/apps/proforma-invoices/list',
 				end: true,
-				auth: ['admin', 'perm:customers.view']
+				auth: ['admin', 'sales', 'accounts', 'perm:customers.view']
 			}
 		]
 	},

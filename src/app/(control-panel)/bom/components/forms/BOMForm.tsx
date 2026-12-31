@@ -32,6 +32,7 @@ import { useUoms } from '@/app/(control-panel)/products/api/hooks/useUoms';
 import { useVariants } from '../../api/hooks/useVariants';
 import { useSuppliers } from '@/app/(control-panel)/suppliers/api/hooks/useSuppliers';
 import { useCustomersMinimal } from '@/app/(control-panel)/customers/api/hooks/useCustomers';
+import { useAppPermission } from '@/contexts/PermissionProvider';
 import { ProductUOM } from '@/app/(control-panel)/products/api/types';
 import {
 	computePerPiece,
@@ -45,6 +46,15 @@ import {
 function BOMForm() {
 	const { control, formState, watch, setValue } = useFormContext<BOM>();
 	const { errors } = formState;
+	const { hasPermission } = useAppPermission();
+	const canSeeClients = hasPermission([
+		'admin',
+		'sales',
+		'accounts',
+		'perm:customers.view',
+		'perm:accounts.view',
+		'perm:accounts.payment.view'
+	]) as boolean;
 
 	// Popup dialog opens automatically when user selects ROLL in UOM (or clicks Calculator icon on a row)
 	const [rollDialogRowIdx, setRollDialogRowIdx] = useState<number | null>(null);
@@ -52,7 +62,7 @@ function BOMForm() {
 	const { data: products = [] } = useProducts();
 	const { data: allUoms = [] } = useUoms();
 	const { data: suppliers = [] } = useSuppliers();
-	const { data: customersMinimal = [] } = useCustomersMinimal();
+	const { data: customersMinimal = [] } = useCustomersMinimal(canSeeClients);
 
 	const selectedItemId = watch('item');
 	const watchedItems = watch('bom_items');
@@ -298,46 +308,48 @@ function BOMForm() {
 					/>
 				</div>
 
-				{/* Customers — multi-select, full width */}
-				<div className="mt-4">
-					<Controller
-						name="customers"
-						control={control}
-						render={({ field }) => (
-							<Autocomplete
-								multiple
-								options={customersMinimal}
-								getOptionLabel={(o) => o.name}
-								value={customersMinimal.filter((c) => (field.value || []).includes(c.id))}
-								onChange={(_, v) => field.onChange(v.map((c) => c.id))}
-								renderOption={(props, option) => {
-									const { key, ...optionProps } = props as any;
-									return (
-										<Box component="li" key={key} {...optionProps}>
-											<div>
-												<Typography variant="body2" fontWeight={500}>
-													{option.name}
-												</Typography>
-												<Typography variant="caption" color="text.secondary">
-													{option.customer_code}
-												</Typography>
-											</div>
-										</Box>
-									);
-								}}
-								renderInput={(params) => (
-									<TextField
-										{...params}
-										size="small"
-										label="Customers (optional)"
-										placeholder={field.value?.length ? '' : 'Search customers…'}
-										helperText="Link this BOM to one or more customers"
-									/>
-								)}
-							/>
-						)}
-					/>
-				</div>
+				{/* Customers — visible ONLY to Admin, Sales, and Accounts (hidden from managers) */}
+				{canSeeClients && (
+					<div className="mt-4">
+						<Controller
+							name="customers"
+							control={control}
+							render={({ field }) => (
+								<Autocomplete
+									multiple
+									options={customersMinimal}
+									getOptionLabel={(o) => o.name}
+									value={customersMinimal.filter((c) => (field.value || []).includes(c.id))}
+									onChange={(_, v) => field.onChange(v.map((c) => c.id))}
+									renderOption={(props, option) => {
+										const { key, ...optionProps } = props as any;
+										return (
+											<Box component="li" key={key} {...optionProps}>
+												<div>
+													<Typography variant="body2" fontWeight={500}>
+														{option.name}
+													</Typography>
+													<Typography variant="caption" color="text.secondary">
+														{option.customer_code}
+													</Typography>
+												</div>
+											</Box>
+										);
+									}}
+									renderInput={(params) => (
+										<TextField
+											{...params}
+											size="small"
+											label="Customers (optional)"
+											placeholder={field.value?.length ? '' : 'Search customers…'}
+											helperText="Link this BOM to one or more customers"
+										/>
+									)}
+								/>
+							)}
+						/>
+					</div>
+				)}
 			</FormSection>
 
 			{/* Raw Materials with Practical Yield (1 Roll -> X Pieces) */}

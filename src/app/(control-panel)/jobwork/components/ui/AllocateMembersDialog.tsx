@@ -153,7 +153,8 @@ export function AllocateMembersDialog({
 								variant="caption"
 								color="text.secondary"
 							>
-								{order.order_number} · {order.product_name} ({order.customer_name})
+								{order.order_number} · {order.product_name}
+								{order.customer_name ? ` (${order.customer_name})` : ''}
 							</Typography>
 						)}
 					</Box>
