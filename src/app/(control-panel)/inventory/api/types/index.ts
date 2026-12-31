@@ -7,6 +7,9 @@ export interface Warehouse {
 	name: string;
 	code: string;
 	location: string;
+	address?: string;
+	phone?: string;
+	contact_person?: string;
 	warehouse_type?: WarehouseType;
 	warehouse_type_display?: string;
 	is_active: boolean;

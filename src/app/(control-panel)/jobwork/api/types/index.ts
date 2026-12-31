@@ -210,6 +210,9 @@ export interface JobWorkOrder {
 	warehouse_name?: string | null;
 	warehouse_code?: string | null;
 	warehouse_location?: string;
+	warehouse_address?: string;
+	warehouse_phone?: string;
+	warehouse_contact_person?: string;
 	warehouse_type?: 'internal' | 'external' | 'both' | null;
 	warehouse_type_display?: string | null;
 	department: number | null;
@@ -750,8 +753,9 @@ export interface JobWorkPayment {
 
 export interface JobWorkPayableBreakdownRow {
 	assignment_id: number;
+	is_estimated_stage?: boolean;
 	stage_name: string;
-	worker_id: number;
+	worker_id: number | null;
 	worker_name: string;
 	worker_code: string;
 	worker_phone: string;
@@ -806,6 +810,8 @@ export interface JobWorkOrderAccounts {
 		tds_total: number;
 		total_billed_payable: number;
 		contract_total: number;
+		suggested_unit_rate?: number;
+		rate_basis_label?: string;
 		advance_paid: number;
 		bill_installments_paid: number;
 		total_paid: number;
