@@ -5,8 +5,6 @@ import {
 	Autocomplete,
 	Box,
 	Button,
-	Chip,
-	Collapse,
 	IconButton,
 	MenuItem,
 	Paper,
@@ -41,15 +39,15 @@ import {
 	PlannerMaterialRow,
 	ProductionPlannerTable,
 	RollCalcResult,
-	ZipperRollCalculatorCard
+	ZipperRollCalculatorDialog
 } from '../ui/BOMYieldCalculator';
 
 function BOMForm() {
 	const { control, formState, watch, setValue } = useFormContext<BOM>();
 	const { errors } = formState;
 
-	const [showRollCalc, setShowRollCalc] = useState(true);
-	const [calcTargetIndex, setCalcTargetIndex] = useState<number | null>(null);
+	// Popup dialog opens automatically when user selects ROLL in UOM (or clicks Calculator icon on a row)
+	const [rollDialogRowIdx, setRollDialogRowIdx] = useState<number | null>(null);
 
 	const { data: products = [] } = useProducts();
 	const { data: allUoms = [] } = useUoms();
@@ -142,49 +140,16 @@ function BOMForm() {
 		}
 	};
 
-	// Find best roll row to apply calculator output to
-	const resolvedCalcTargetIdx = useMemo(() => {
-		if (calcTargetIndex !== null && calcTargetIndex < fields.length) return calcTargetIndex;
-		const rollIdx = (watchedItems || []).findIndex(
-			(it) => (it?.uom || '').toUpperCase() === 'ROLL'
-		);
-		if (rollIdx >= 0) return rollIdx;
-		return fields.length > 0 ? 0 : null;
-	}, [calcTargetIndex, fields.length, watchedItems]);
-
-	const targetRowProductName = useMemo(() => {
-		if (resolvedCalcTargetIdx === null) return undefined;
-		const rmId = Number(watchedItems?.[resolvedCalcTargetIdx]?.raw_material || 0);
+	const rollDialogMaterialName = useMemo(() => {
+		if (rollDialogRowIdx === null) return undefined;
+		const rmId = Number(watchedItems?.[rollDialogRowIdx]?.raw_material || 0);
 		const prod = rawProducts.find((p) => p.id === rmId);
-		return prod ? `Row #${resolvedCalcTargetIdx + 1} (${prod.product_code})` : `Row #${resolvedCalcTargetIdx + 1}`;
-	}, [resolvedCalcTargetIdx, watchedItems, rawProducts]);
+		return prod ? `${prod.name} (${prod.product_code})` : undefined;
+	}, [rollDialogRowIdx, watchedItems, rawProducts]);
 
 	const handleApplyRollCalc = (calc: RollCalcResult) => {
-		if (resolvedCalcTargetIdx === null) {
-			// Automatically append a new tape roll row if table is empty
-			const defaultTape = rawProducts.find(
-				(p) =>
-					uomCodeById.get(p.base_uom)?.toUpperCase() === 'ROLL' ||
-					p.name.toLowerCase().includes('tape')
-			);
-			append({
-				raw_material: defaultTape?.id ?? (0 as any),
-				supplier: null,
-				input_qty: '1',
-				output_pieces: String(calc.grossPiecesPerRoll),
-				wastage_percent: String(calc.wastagePercent),
-				weight_grams: calc.perPieceRolls.toFixed(6),
-				uom: 'ROLL',
-				remarks: calc.summaryRemark
-			});
-			enqueueSnackbar(
-				`Added Roll row: 1 ROLL → ${calc.grossPiecesPerRoll} pcs (+${calc.wastagePercent}% waste = ${Math.floor(calc.netPiecesPerRoll)} net pcs/roll)`,
-				{ variant: 'success' }
-			);
-			return;
-		}
-
-		const idx = resolvedCalcTargetIdx;
+		if (rollDialogRowIdx === null) return;
+		const idx = rollDialogRowIdx;
 		setValue(`bom_items.${idx}.input_qty`, '1', { shouldDirty: true });
 		setValue(`bom_items.${idx}.uom`, 'ROLL', { shouldDirty: true });
 		setValue(`bom_items.${idx}.output_pieces`, String(calc.grossPiecesPerRoll), { shouldDirty: true });
@@ -192,7 +157,7 @@ function BOMForm() {
 		setValue(`bom_items.${idx}.weight_grams`, calc.perPieceRolls.toFixed(6), { shouldDirty: true });
 		setValue(`bom_items.${idx}.remarks`, calc.summaryRemark, { shouldDirty: true });
 		enqueueSnackbar(
-			`Applied to Row #${idx + 1}: 1 ROLL → ${calc.grossPiecesPerRoll} pcs (+${calc.wastagePercent}% waste)`,
+			`Row #${idx + 1} updated: 1 ROLL (${calc.rollLength}${calc.rollUnit}) → ${calc.grossPiecesPerRoll} pcs${calc.wastagePercent > 0 ? ` (+${calc.wastagePercent}% waste)` : ''}`,
 			{ variant: 'success' }
 		);
 	};
@@ -377,37 +342,10 @@ function BOMForm() {
 
 			{/* Raw Materials with Practical Yield (1 Roll -> X Pieces) */}
 			<FormSection title="2. Raw Materials & Practical Yield (1 Roll = How Many Pieces?)">
-				<Stack
-					direction={{ xs: 'column', sm: 'row' }}
-					justifyContent="space-between"
-					alignItems={{ sm: 'center' }}
-					spacing={1}
-					sx={{ mb: 1.5 }}
-				>
-					<Alert severity="info" sx={{ py: 0.25, flex: 1 }}>
-						Enter materials the way your factory works — e.g. <b>1 ROLL → 308 pieces (+5% waste)</b> for
-						zipper tape, or <b>1 PCS → 1 piece</b> for sliders &amp; stoppers. The exact per-piece rate is
-						calculated automatically at 6-decimal accuracy.
-					</Alert>
-					<Button
-						size="small"
-						variant={showRollCalc ? 'contained' : 'outlined'}
-						color="primary"
-						startIcon={<FuseSvgIcon size={15}>lucide:calculator</FuseSvgIcon>}
-						onClick={() => setShowRollCalc((v) => !v)}
-						sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}
-					>
-						{showRollCalc ? 'Hide Roll Calculator' : 'Open Roll Calculator'}
-					</Button>
-				</Stack>
-
-				<Collapse in={showRollCalc} sx={{ mb: 2 }}>
-					<ZipperRollCalculatorCard
-						finishedItemName={selectedFinishedItem?.name}
-						targetRowLabel={targetRowProductName}
-						onApply={handleApplyRollCalc}
-					/>
-				</Collapse>
+				<Alert severity="info" sx={{ py: 0.25, mb: 1.5 }}>
+					Select <b>ROLL</b> in the <b>UOM</b> column to open the <b>Roll Meters → Pieces</b> popup and set
+					your exact roll meters. For sliders &amp; stoppers, use <b>1 PCS → 1 piece</b>.
+				</Alert>
 
 				{errors.bom_items && !Array.isArray(errors.bom_items) && (
 					<Alert severity="error" sx={{ mb: 1 }}>
@@ -422,7 +360,7 @@ function BOMForm() {
 								<TableCell sx={{ fontWeight: 700, width: 36 }}>#</TableCell>
 								<TableCell sx={{ fontWeight: 700, minWidth: 230 }}>Raw Material *</TableCell>
 								<TableCell sx={{ fontWeight: 700, width: 105 }}>Input Qty *</TableCell>
-								<TableCell sx={{ fontWeight: 700, width: 120 }}>UOM *</TableCell>
+								<TableCell sx={{ fontWeight: 700, width: 125 }}>UOM *</TableCell>
 								<TableCell sx={{ fontWeight: 700, width: 130 }}>Makes (Pieces) *</TableCell>
 								<TableCell sx={{ fontWeight: 700, width: 100 }}>Waste %</TableCell>
 								<TableCell sx={{ fontWeight: 700, minWidth: 165 }} align="right">
@@ -444,17 +382,10 @@ function BOMForm() {
 								const perPiece =
 									inp > 0 && out > 0 ? computePerPiece(inp, out, waste) : fallbackWg;
 								const netPcsPerUnit = perPiece > 0 ? 1 / perPiece : 0;
-								const isCalcTarget = resolvedCalcTargetIdx === index;
+								const isRollRow = (row?.uom || '').toUpperCase() === 'ROLL';
 
 								return (
-									<TableRow
-										key={field.id}
-										sx={
-											isCalcTarget && showRollCalc
-												? { bgcolor: 'rgba(37, 99, 235, 0.04)' }
-												: undefined
-										}
-									>
+									<TableRow key={field.id}>
 										<TableCell>{index + 1}</TableCell>
 
 										{/* Raw Material */}
@@ -481,7 +412,6 @@ function BOMForm() {
 																	});
 																}
 																if (!Number(row?.output_pieces)) {
-																	// For ROLL materials default to calculator suggestion or 1; for PCS default to 1
 																	setValue(`bom_items.${index}.output_pieces`, '1', {
 																		shouldDirty: true
 																	});
@@ -492,6 +422,9 @@ function BOMForm() {
 																	Number(row?.output_pieces) || 1,
 																	Number(row?.wastage_percent) || 0
 																);
+																if (baseCode.toUpperCase() === 'ROLL') {
+																	setRollDialogRowIdx(index);
+																}
 															}
 														}}
 														renderOption={(props, option) => {
@@ -550,7 +483,7 @@ function BOMForm() {
 											/>
 										</TableCell>
 
-										{/* UOM */}
+										{/* UOM — selecting ROLL opens the Roll Meters popup */}
 										<TableCell>
 											<Controller
 												name={`bom_items.${index}.uom`}
@@ -559,6 +492,13 @@ function BOMForm() {
 													<Select
 														{...f}
 														value={f.value || ''}
+														onChange={(e) => {
+															const val = String(e.target.value || '');
+															f.onChange(val);
+															if (val.toUpperCase() === 'ROLL') {
+																setRollDialogRowIdx(index);
+															}
+														}}
 														size="small"
 														fullWidth
 														displayEmpty
@@ -673,14 +613,11 @@ function BOMForm() {
 										{/* Row Actions */}
 										<TableCell align="center">
 											<Stack direction="row" spacing={0.25} justifyContent="center">
-												<Tooltip title="Use Roll Calculator for this row">
+												<Tooltip title="Set Roll Meters → Pieces">
 													<IconButton
 														size="small"
-														color={isCalcTarget && showRollCalc ? 'primary' : 'default'}
-														onClick={() => {
-															setCalcTargetIndex(index);
-															setShowRollCalc(true);
-														}}
+														color={isRollRow ? 'primary' : 'default'}
+														onClick={() => setRollDialogRowIdx(index)}
 													>
 														<FuseSvgIcon size={16}>lucide:calculator</FuseSvgIcon>
 													</IconButton>
@@ -704,8 +641,8 @@ function BOMForm() {
 								<TableRow>
 									<TableCell colSpan={9} align="center">
 										<Typography variant="body2" color="text.secondary" py={2.5}>
-											No raw materials added yet. Click &quot;Add Raw Material&quot; or apply from
-											the Roll Calculator above.
+											No raw materials added yet. Click &quot;Add Raw Material&quot; below, then
+											select <b>ROLL</b> in UOM to set roll meters.
 										</Typography>
 									</TableCell>
 								</TableRow>
@@ -754,7 +691,7 @@ function BOMForm() {
 							{...field}
 							value={field.value ?? ''}
 							label="Remarks"
-							placeholder="e.g. 200m roll (7874&quot;) · 24&quot; Open-End + 1.5&quot; margin"
+							placeholder="Optional BOM notes"
 							multiline
 							rows={2}
 							fullWidth
@@ -762,6 +699,16 @@ function BOMForm() {
 					)}
 				/>
 			</FormSection>
+
+			{/* Roll Meters → Pieces Popup Dialog (opens automatically when user selects ROLL in UOM) */}
+			<ZipperRollCalculatorDialog
+				open={rollDialogRowIdx !== null}
+				onClose={() => setRollDialogRowIdx(null)}
+				finishedItemName={selectedFinishedItem?.name}
+				materialName={rollDialogMaterialName}
+				rowNumber={rollDialogRowIdx !== null ? rollDialogRowIdx + 1 : undefined}
+				onApply={handleApplyRollCalc}
+			/>
 		</>
 	);
 }

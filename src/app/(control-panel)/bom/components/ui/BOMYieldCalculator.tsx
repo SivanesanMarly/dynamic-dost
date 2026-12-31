@@ -6,6 +6,11 @@ import {
 	Box,
 	Button,
 	Chip,
+	Dialog,
+	DialogActions,
+	DialogContent,
+	DialogTitle,
+	IconButton,
 	MenuItem,
 	Paper,
 	Stack,
@@ -47,6 +52,8 @@ export function formatSmartNum(val: number, maxDec = 3): string {
 }
 
 export interface RollCalcResult {
+	rollLength: number;
+	rollUnit: 'm' | 'yd' | 'in';
 	rollInches: number;
 	cutInches: number;
 	marginInches: number;
@@ -58,39 +65,56 @@ export interface RollCalcResult {
 	summaryRemark: string;
 }
 
-export function ZipperRollCalculatorCard({
+export function ZipperRollCalculatorDialog({
+	open,
+	onClose,
 	finishedItemName,
-	targetRowLabel,
+	materialName,
+	rowNumber,
 	onApply
 }: {
+	open: boolean;
+	onClose: () => void;
 	finishedItemName?: string;
-	targetRowLabel?: string;
-	onApply?: (result: RollCalcResult) => void;
+	materialName?: string;
+	rowNumber?: number;
+	onApply: (result: RollCalcResult) => void;
 }) {
-	const [rollLength, setRollLength] = useState<string>('200');
+	// No default meters — user enters exact meters for 1 roll every time
+	const [rollLength, setRollLength] = useState<string>('');
 	const [rollUnit, setRollUnit] = useState<'m' | 'yd' | 'in'>('m');
-	const [cutLength, setCutLength] = useState<string>('24');
+	const [cutLength, setCutLength] = useState<string>('');
 	const [cutUnit, setCutUnit] = useState<'in' | 'cm'>('in');
-	const [marginInches, setMarginInches] = useState<string>('1.5');
-	const [wastagePct, setWastagePct] = useState<string>('5');
+	const [marginInches, setMarginInches] = useState<string>('0');
+	const [wastagePct, setWastagePct] = useState<string>('0');
 
-	// Auto-detect zipper cut size & open/close end margin from finished item name (e.g. 24" Open-End or 8" Close-End)
+	// Reset roll meters to blank each time the popup opens so user explicitly sets meters
 	useEffect(() => {
-		if (!finishedItemName) return;
-		const inchMatch = finishedItemName.match(/(\d+(?:\.\d+)?)\s*(?:"|''|inch|in\b)/i);
-		if (inchMatch) {
-			setCutLength(inchMatch[1]);
-			setCutUnit('in');
+		if (!open) return;
+		setRollLength('');
+		setRollUnit('m');
+		setCutUnit('in');
+		setWastagePct('0');
+
+		// Suggest cut length & margin only as convenience if clearly present in finished item name; keep roll meters empty
+		if (finishedItemName) {
+			const inchMatch = finishedItemName.match(/(\d+(?:\.\d+)?)\s*(?:"|''|inch|in\b)/i);
+			setCutLength(inchMatch ? inchMatch[1] : '');
+			const lower = finishedItemName.toLowerCase();
+			if (lower.includes('invisible') || lower.includes('concealed')) {
+				setMarginInches('0.75');
+			} else if (lower.includes('close-end') || lower.includes('close end') || lower.includes('closed')) {
+				setMarginInches('1.0');
+			} else if (lower.includes('open-end') || lower.includes('open end')) {
+				setMarginInches('1.5');
+			} else {
+				setMarginInches('0');
+			}
+		} else {
+			setCutLength('');
+			setMarginInches('0');
 		}
-		const lower = finishedItemName.toLowerCase();
-		if (lower.includes('invisible') || lower.includes('concealed')) {
-			setMarginInches('0.75');
-		} else if (lower.includes('close-end') || lower.includes('close end') || lower.includes('closed')) {
-			setMarginInches('1.0');
-		} else if (lower.includes('open-end') || lower.includes('open end')) {
-			setMarginInches('1.5');
-		}
-	}, [finishedItemName]);
+	}, [open, finishedItemName]);
 
 	const calc = useMemo<RollCalcResult | null>(() => {
 		const rl = Number(rollLength || 0);
@@ -112,6 +136,8 @@ export function ZipperRollCalculatorCard({
 		const summaryRemark = `${rl}${rollUnit} roll ÷ ${effectivePieceInches.toFixed(2)}" = ${grossPiecesPerRoll} pcs${wp > 0 ? ` (+${wp}% waste)` : ''}`;
 
 		return {
+			rollLength: rl,
+			rollUnit,
 			rollInches,
 			cutInches,
 			marginInches: mg,
@@ -125,214 +151,198 @@ export function ZipperRollCalculatorCard({
 	}, [rollLength, rollUnit, cutLength, cutUnit, marginInches, wastagePct]);
 
 	return (
-		<Paper
-			variant="outlined"
-			sx={{
-				p: 2,
-				borderRadius: 2.5,
-				borderColor: 'primary.light',
-				bgcolor: 'rgba(37, 99, 235, 0.03)'
-			}}
+		<Dialog
+			open={open}
+			onClose={onClose}
+			maxWidth="md"
+			fullWidth
+			sx={{ zIndex: 9999 }}
 		>
-			<Stack
-				direction={{ xs: 'column', sm: 'row' }}
-				justifyContent="space-between"
-				alignItems={{ sm: 'center' }}
-				spacing={1}
-				sx={{ mb: 1.75 }}
-			>
-				<Stack direction="row" spacing={1} alignItems="center">
-					<FuseSvgIcon size={18} color="primary">
-						lucide:calculator
-					</FuseSvgIcon>
-					<Box>
-						<Typography variant="subtitle2" fontWeight={800}>
-							Zipper Roll → Pieces Calculator (1 Roll Yield)
-						</Typography>
-						<Typography variant="caption" color="text.secondary">
-							Set 1 Roll length, zipper cut length, end margin &amp; wastage to calculate exact usable
-							pieces per roll
-						</Typography>
-					</Box>
+			<DialogTitle sx={{ pb: 1 }}>
+				<Stack direction="row" justifyContent="space-between" alignItems="center">
+					<Stack direction="row" spacing={1} alignItems="center">
+						<FuseSvgIcon size={20} color="primary">
+							lucide:calculator
+						</FuseSvgIcon>
+						<Box>
+							<Typography variant="subtitle1" fontWeight={800}>
+								Set Roll Meters → Pieces Calculation
+							</Typography>
+							<Typography variant="caption" color="text.secondary">
+								{rowNumber ? `Row #${rowNumber}` : 'Roll Material'}
+								{materialName ? ` · ${materialName}` : ''}
+								{finishedItemName ? ` → ${finishedItemName}` : ''}
+							</Typography>
+						</Box>
+					</Stack>
+					<IconButton size="small" onClick={onClose}>
+						<FuseSvgIcon size={18}>lucide:x</FuseSvgIcon>
+					</IconButton>
 				</Stack>
-				<Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-					{[
-						{ label: '200m Roll', val: '200', u: 'm' as const },
-						{ label: '100m Roll', val: '100', u: 'm' as const },
-						{ label: '50m Roll', val: '50', u: 'm' as const }
-					].map((p) => (
-						<Chip
-							key={p.label}
+			</DialogTitle>
+
+			<DialogContent dividers>
+				<Stack spacing={2.5}>
+					<Alert severity="info" sx={{ py: 0.5 }}>
+						Enter your exact <b>1 Roll length in meters</b> and <b>Zipper Cut Length</b> to calculate how
+						many finished pieces 1 Roll produces.
+					</Alert>
+
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+						<TextField
+							autoFocus
+							required
 							size="small"
-							label={p.label}
-							variant={rollLength === p.val && rollUnit === p.u ? 'filled' : 'outlined'}
-							color={rollLength === p.val && rollUnit === p.u ? 'primary' : 'default'}
-							onClick={() => {
-								setRollLength(p.val);
-								setRollUnit(p.u);
-							}}
-							sx={{ fontWeight: 700, fontSize: 11 }}
+							type="number"
+							label="1 Roll Length (Meters) *"
+							placeholder="Enter meters (e.g. 200)"
+							value={rollLength}
+							onChange={(e) => setRollLength(e.target.value)}
+							slotProps={{ htmlInput: { min: 0.1, step: 'any' } }}
+							helperText="Set exact length of 1 roll"
 						/>
-					))}
-				</Stack>
-			</Stack>
-
-			<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-				<TextField
-					size="small"
-					type="number"
-					label="1 Roll Length"
-					value={rollLength}
-					onChange={(e) => setRollLength(e.target.value)}
-					slotProps={{ htmlInput: { min: 0.1, step: 'any' } }}
-				/>
-				<TextField
-					select
-					size="small"
-					label="Roll Unit"
-					value={rollUnit}
-					onChange={(e) => setRollUnit(e.target.value as 'm' | 'yd' | 'in')}
-				>
-					<MenuItem value="m">Meters (m)</MenuItem>
-					<MenuItem value="yd">Yards (yd)</MenuItem>
-					<MenuItem value="in">Inches (&quot;)</MenuItem>
-				</TextField>
-				<TextField
-					size="small"
-					type="number"
-					label="Zipper Cut Length"
-					value={cutLength}
-					onChange={(e) => setCutLength(e.target.value)}
-					slotProps={{ htmlInput: { min: 0.1, step: 'any' } }}
-				/>
-				<TextField
-					select
-					size="small"
-					label="Cut Unit"
-					value={cutUnit}
-					onChange={(e) => setCutUnit(e.target.value as 'in' | 'cm')}
-				>
-					<MenuItem value="in">Inches (&quot;)</MenuItem>
-					<MenuItem value="cm">Centimeters (cm)</MenuItem>
-				</TextField>
-				<TextField
-					size="small"
-					type="number"
-					label="End Margin (in)"
-					value={marginInches}
-					onChange={(e) => setMarginInches(e.target.value)}
-					helperText="OE 1.5 / CE 1.0 / Inv 0.75"
-					slotProps={{ htmlInput: { min: 0, step: 0.25 } }}
-				/>
-				<TextField
-					size="small"
-					type="number"
-					label="Wastage %"
-					value={wastagePct}
-					onChange={(e) => setWastagePct(e.target.value)}
-					helperText="Cutting / splice loss"
-					slotProps={{ htmlInput: { min: 0, max: 50, step: 0.5 } }}
-				/>
-			</div>
-
-			<Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 1.25 }}>
-				<Typography variant="caption" color="text.secondary" fontWeight={600}>
-					Margin Presets:
-				</Typography>
-				{[
-					{ label: 'Open-End (1.5")', val: '1.5' },
-					{ label: 'Close-End (1.0")', val: '1.0' },
-					{ label: 'Invisible (0.75")', val: '0.75' },
-					{ label: 'None (0")', val: '0' }
-				].map((m) => (
-					<Chip
-						key={m.label}
-						size="small"
-						label={m.label}
-						variant={marginInches === m.val ? 'filled' : 'outlined'}
-						color={marginInches === m.val ? 'secondary' : 'default'}
-						onClick={() => setMarginInches(m.val)}
-						sx={{ height: 22, fontSize: 11 }}
-					/>
-				))}
-			</Stack>
-
-			{calc ? (
-				<Box
-					sx={{
-						mt: 2,
-						p: 1.5,
-						borderRadius: 2,
-						bgcolor: 'background.paper',
-						border: '1px solid',
-						borderColor: 'divider'
-					}}
-				>
-					<div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-						<MetricBox
-							label="1 Roll Total Length"
-							value={`${formatSmartNum(calc.rollInches, 1)}"`}
-							hint={`Effective cut: ${calc.effectivePieceInches.toFixed(2)}"/pc`}
+						<TextField
+							select
+							size="small"
+							label="Roll Length Unit"
+							value={rollUnit}
+							onChange={(e) => setRollUnit(e.target.value as 'm' | 'yd' | 'in')}
+							helperText="Meters (default), Yards, or Inches"
+						>
+							<MenuItem value="m">Meters (m)</MenuItem>
+							<MenuItem value="yd">Yards (yd)</MenuItem>
+							<MenuItem value="in">Inches (&quot;)</MenuItem>
+						</TextField>
+						<TextField
+							required
+							size="small"
+							type="number"
+							label="Zipper Cut Length *"
+							placeholder="Enter cut size (e.g. 24)"
+							value={cutLength}
+							onChange={(e) => setCutLength(e.target.value)}
+							slotProps={{ htmlInput: { min: 0.1, step: 'any' } }}
+							helperText="Finished length of 1 piece"
 						/>
-						<MetricBox
-							label="Gross Yield / 1 Roll"
-							value={`${formatSmartNum(calc.grossPiecesPerRoll, 0)} pcs`}
-							hint="Before wastage buffer"
+						<TextField
+							select
+							size="small"
+							label="Cut Length Unit"
+							value={cutUnit}
+							onChange={(e) => setCutUnit(e.target.value as 'in' | 'cm')}
+						>
+							<MenuItem value="in">Inches (&quot;)</MenuItem>
+							<MenuItem value="cm">Centimeters (cm)</MenuItem>
+						</TextField>
+						<TextField
+							size="small"
+							type="number"
+							label="End Margin (Inches)"
+							value={marginInches}
+							onChange={(e) => setMarginInches(e.target.value)}
+							helperText="Allowance per piece (OE / CE)"
+							slotProps={{ htmlInput: { min: 0, step: 0.25 } }}
 						/>
-						<MetricBox
-							label="Net Usable / 1 Roll"
-							value={`${formatSmartNum(Math.floor(calc.netPiecesPerRoll), 0)} pcs`}
-							hint={
-								calc.wastagePercent > 0
-									? `After ${calc.wastagePercent}% waste (${calc.netPiecesPerRoll.toFixed(1)})`
-									: 'No wastage deducted'
-							}
-							highlight
-						/>
-						<MetricBox
-							label="Exact Rate / 1 Piece"
-							value={`${calc.perPieceRolls.toFixed(6)} ROLL`}
-							hint="Stored at 6-decimal precision"
-						/>
-						<MetricBox
-							label="Needed for 1,000 pcs"
-							value={`${(calc.perPieceRolls * 1000).toFixed(2)} ROLL`}
-							hint={`Issue ${Math.ceil(calc.perPieceRolls * 1000)} whole rolls`}
+						<TextField
+							size="small"
+							type="number"
+							label="Wastage / Extra %"
+							value={wastagePct}
+							onChange={(e) => setWastagePct(e.target.value)}
+							helperText="Optional cutting loss %"
+							slotProps={{ htmlInput: { min: 0, max: 50, step: 0.5 } }}
 						/>
 					</div>
 
-					{onApply && (
-						<Stack
-							direction={{ xs: 'column', sm: 'row' }}
-							justifyContent="space-between"
-							alignItems={{ sm: 'center' }}
-							spacing={1}
-							sx={{ mt: 1.5, pt: 1.25, borderTop: '1px dashed', borderColor: 'divider' }}
-						>
-							<Typography variant="caption" color="text.secondary">
-								Formula: <b>1 ROLL → {calc.grossPiecesPerRoll} pcs</b>
-								{calc.wastagePercent > 0 ? ` (+${calc.wastagePercent}% waste)` : ''} ={' '}
-								<b>{Math.floor(calc.netPiecesPerRoll)} net usable pcs/roll</b>
-							</Typography>
-							<Button
+					<Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+						<Typography variant="caption" color="text.secondary" fontWeight={600}>
+							End Margin Presets:
+						</Typography>
+						{[
+							{ label: 'None (0")', val: '0' },
+							{ label: 'Invisible (0.75")', val: '0.75' },
+							{ label: 'Close-End (1.0")', val: '1.0' },
+							{ label: 'Open-End (1.5")', val: '1.5' }
+						].map((m) => (
+							<Chip
+								key={m.label}
 								size="small"
-								variant="contained"
-								color="primary"
-								startIcon={<FuseSvgIcon size={15}>lucide:check-circle-2</FuseSvgIcon>}
-								onClick={() => onApply(calc)}
-								sx={{ textTransform: 'none', fontWeight: 700 }}
-							>
-								{targetRowLabel ? `Apply to ${targetRowLabel}` : 'Apply to Tape Roll Row'}
-							</Button>
-						</Stack>
+								label={m.label}
+								variant={marginInches === m.val ? 'filled' : 'outlined'}
+								color={marginInches === m.val ? 'secondary' : 'default'}
+								onClick={() => setMarginInches(m.val)}
+								sx={{ height: 24, fontSize: 11.5 }}
+							/>
+						))}
+					</Stack>
+
+					{calc ? (
+						<Paper
+							variant="outlined"
+							sx={{ p: 2, borderRadius: 2, bgcolor: 'rgba(22, 163, 74, 0.04)', borderColor: 'success.light' }}
+						>
+							<div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+								<MetricBox
+									label="1 Roll Total"
+									value={`${formatSmartNum(calc.rollInches, 1)}"`}
+									hint={`${calc.rollLength} ${calc.rollUnit} · Cut ${calc.effectivePieceInches.toFixed(2)}"/pc`}
+								/>
+								<MetricBox
+									label="Gross Yield / 1 Roll"
+									value={`${formatSmartNum(calc.grossPiecesPerRoll, 0)} pcs`}
+									hint="Before wastage"
+								/>
+								<MetricBox
+									label="Net Usable / 1 Roll"
+									value={`${formatSmartNum(Math.floor(calc.netPiecesPerRoll), 0)} pcs`}
+									hint={
+										calc.wastagePercent > 0
+											? `After ${calc.wastagePercent}% waste (${calc.netPiecesPerRoll.toFixed(1)})`
+											: 'Exact usable yield'
+									}
+									highlight
+								/>
+								<MetricBox
+									label="Rate / 1 Piece"
+									value={`${calc.perPieceRolls.toFixed(6)} ROLL`}
+									hint="6-decimal accuracy"
+								/>
+								<MetricBox
+									label="For 1,000 Pieces"
+									value={`${(calc.perPieceRolls * 1000).toFixed(2)} ROLL`}
+									hint={`Issue ${Math.ceil(calc.perPieceRolls * 1000)} rolls`}
+								/>
+							</div>
+						</Paper>
+					) : (
+						<Alert severity="warning" sx={{ py: 0.5 }}>
+							Enter <b>1 Roll Length (Meters)</b> and <b>Zipper Cut Length</b> above to calculate the exact
+							pieces per roll.
+						</Alert>
 					)}
-				</Box>
-			) : (
-				<Alert severity="info" sx={{ mt: 1.5 }}>
-					Enter a valid Roll Length and Zipper Cut Length above to see the exact piece yield per roll.
-				</Alert>
-			)}
-		</Paper>
+				</Stack>
+			</DialogContent>
+
+			<DialogActions sx={{ px: 3, py: 1.5 }}>
+				<Button onClick={onClose} color="inherit" sx={{ textTransform: 'none' }}>
+					Cancel
+				</Button>
+				<Button
+					variant="contained"
+					color="primary"
+					disabled={!calc}
+					startIcon={<FuseSvgIcon size={16}>lucide:check-circle-2</FuseSvgIcon>}
+					onClick={() => {
+						if (!calc) return;
+						onApply(calc);
+						onClose();
+					}}
+					sx={{ textTransform: 'none', fontWeight: 700 }}
+				>
+					Apply ({calc ? `1 ROLL → ${calc.grossPiecesPerRoll} pcs` : 'Set Roll Length First'})
+				</Button>
+			</DialogActions>
+		</Dialog>
 	);
 }
 
