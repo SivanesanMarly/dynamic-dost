@@ -26,10 +26,12 @@ import Link from '@fuse/core/Link';
 import { enqueueSnackbar } from 'notistack';
 import FormDialog from './FormDialog';
 import { BillStatusChip } from './StatusChips';
-import { fmtCurrency, fmtDate, isDateOverdue } from './format';
+import { fmtCurrency, fmtDate, fmtQty, isDateOverdue } from './format';
 import {
+	useAdminDirectPay,
 	useCancelPayment,
 	useOrderAccounts,
+	useRaiseOrderPo,
 	useRecordPayment,
 	useSaveOrderPaymentTerms
 } from '../../api/hooks/useJobWorkOperations';
@@ -51,16 +53,22 @@ interface TermDraft {
 
 export function JobWorkOrderAccountsPanel({
 	order,
-	canManage
+	canManage,
+	isAdmin = false,
+	canRaisePo = false
 }: {
 	order: JobWorkOrder;
 	canManage: boolean;
+	isAdmin?: boolean;
+	canRaisePo?: boolean;
 }) {
 	const { data: accounts, isLoading } = useOrderAccounts(order.id);
 	const { data: workers = [] } = useJobWorkers();
 	const saveTerms = useSaveOrderPaymentTerms();
 	const recordPayment = useRecordPayment();
 	const cancelPayment = useCancelPayment();
+	const raiseOrderPo = useRaiseOrderPo();
+	const adminDirectPay = useAdminDirectPay();
 
 	const [termsOpen, setTermsOpen] = useState(false);
 	const [termRows, setTermRows] = useState<TermDraft[]>([]);
@@ -79,20 +87,139 @@ export function JobWorkOrderAccountsPanel({
 	const [payRef, setPayRef] = useState('');
 	const [payRemarks, setPayRemarks] = useState('');
 
+	// Raise PO modal state (Manager & Admin — standard PO approval flow)
+	const [poOpen, setPoOpen] = useState(false);
+	const [poWorkerId, setPoWorkerId] = useState<number | ''>('');
+	const [poQty, setPoQty] = useState('');
+	const [poRate, setPoRate] = useState('');
+	const [poDueDate, setPoDueDate] = useState('');
+	const [poRemarks, setPoRemarks] = useState('');
+
+	// Admin Direct Pay modal state (Auto-generates & approves PO + records payment)
+	const [directPayOpen, setDirectPayOpen] = useState(false);
+	const [dpWorkerId, setDpWorkerId] = useState<number | ''>('');
+	const [dpQty, setDpQty] = useState('');
+	const [dpRate, setDpRate] = useState('');
+	const [dpAmount, setDpAmount] = useState('');
+	const [dpTds, setDpTds] = useState('0');
+	const [dpDate, setDpDate] = useState(todayIso());
+	const [dpMode, setDpMode] = useState('NEFT');
+	const [dpRef, setDpRef] = useState('');
+	const [dpRemarks, setDpRemarks] = useState('');
+
 	const [cancelTarget, setCancelTarget] = useState<JobWorkPayment | null>(null);
 	const [cancelReason, setCancelReason] = useState('');
 
 	const summary = accounts?.summary;
+	const payableBreakdown = accounts?.payable_breakdown ?? [];
+	const purchaseOrders = accounts?.purchase_orders ?? [];
 	const terms = accounts?.terms ?? [];
 	const bills = accounts?.bills ?? [];
 	const payments = accounts?.payments ?? [];
 	const openBills = bills.filter((b) => b.status === 'approved' || b.status === 'partially_paid');
 
-	// Infer default worker from order assignments or bills
+	// Infer default worker, qty & rate from order assignments or bills
+	const firstBreakdown = payableBreakdown[0];
 	const defaultWorkerId =
 		bills[0]?.worker ??
+		firstBreakdown?.worker_id ??
 		order.stages.flatMap((s) => s.assignments ?? []).find((a) => a.status !== 'cancelled')?.worker ??
 		'';
+	const totalGoodQty = payableBreakdown.reduce((s, r) => s + Number(r.good_qty || 0), 0);
+	const defaultPoQty = totalGoodQty > 0 ? totalGoodQty : Number(order.qty_for_job_work || 0);
+	const defaultPoRate = Number(firstBreakdown?.rate || 0);
+
+	const openRaisePoModal = () => {
+		setPoWorkerId(defaultWorkerId);
+		setPoQty(defaultPoQty > 0 ? String(defaultPoQty) : '');
+		setPoRate(defaultPoRate > 0 ? String(defaultPoRate) : '');
+		setPoDueDate(order.due_date || '');
+		setPoRemarks('');
+		setPoOpen(true);
+	};
+
+	const submitRaisePo = async () => {
+		const qtyNum = Number(poQty || 0);
+		const rateNum = Number(poRate || 0);
+		if (qtyNum <= 0) {
+			enqueueSnackbar('Enter a PO quantity greater than zero.', { variant: 'warning' });
+			return;
+		}
+		if (rateNum < 0) {
+			enqueueSnackbar('Rate cannot be negative.', { variant: 'warning' });
+			return;
+		}
+		try {
+			const res = await raiseOrderPo.mutateAsync({
+				orderId: order.id,
+				worker: poWorkerId ? Number(poWorkerId) : null,
+				quantity: qtyNum,
+				rate: rateNum,
+				expected_delivery: poDueDate || null,
+				remarks: poRemarks.trim()
+			});
+			const poNum = res.purchase_order?.order_number;
+			enqueueSnackbar(
+				poNum
+					? `Draft PO ${poNum} raised for ${order.order_number} (sent for usual PO approval flow)`
+					: `Draft PO raised for ${order.order_number}`,
+				{ variant: 'success' }
+			);
+			setPoOpen(false);
+		} catch (e) {
+			enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
+		}
+	};
+
+	const openDirectPayModal = () => {
+		setDpWorkerId(defaultWorkerId);
+		setDpQty(defaultPoQty > 0 ? String(defaultPoQty) : '');
+		setDpRate(defaultPoRate > 0 ? String(defaultPoRate) : '');
+		const suggested =
+			Number(summary?.balance_payable || 0) ||
+			Number(summary?.earned_net_payable || 0) ||
+			Number(summary?.estimated_value || 0) ||
+			Number((defaultPoQty * defaultPoRate).toFixed(2));
+		setDpAmount(suggested > 0 ? String(Number(suggested.toFixed(2))) : '');
+		setDpTds('0');
+		setDpDate(todayIso());
+		setDpMode('NEFT');
+		setDpRef('');
+		setDpRemarks('');
+		setDirectPayOpen(true);
+	};
+
+	const submitDirectPay = async () => {
+		const amtNum = Number(dpAmount || 0);
+		if (amtNum <= 0) {
+			enqueueSnackbar('Enter a payment amount greater than zero.', { variant: 'warning' });
+			return;
+		}
+		try {
+			const res = await adminDirectPay.mutateAsync({
+				orderId: order.id,
+				worker: dpWorkerId ? Number(dpWorkerId) : null,
+				quantity: dpQty ? Number(dpQty) : null,
+				rate: dpRate ? Number(dpRate) : null,
+				amount: amtNum,
+				tds_amount: Number(dpTds || 0),
+				payment_date: dpDate || todayIso(),
+				payment_mode: dpMode,
+				payment_reference: dpRef.trim(),
+				remarks: dpRemarks.trim()
+			});
+			const poNum = res.purchase_order?.order_number;
+			enqueueSnackbar(
+				poNum
+					? `Paid ${fmtCurrency(amtNum)} · Auto-approved PO ${poNum} generated!`
+					: `Direct payment of ${fmtCurrency(amtNum)} recorded!`,
+				{ variant: 'success' }
+			);
+			setDirectPayOpen(false);
+		} catch (e) {
+			enqueueSnackbar(await getErrorMessage(e), { variant: 'error' });
+		}
+	};
 
 	const openTermsModal = () => {
 		const basis = summary?.contract_total || summary?.estimated_value || 0;
@@ -236,6 +363,13 @@ export function JobWorkOrderAccountsPanel({
 		}
 	};
 
+	const poStatusColor = (st: string): 'default' | 'info' | 'warning' | 'success' | 'error' => {
+		if (st === 'approved' || st === 'completed') return 'success';
+		if (st === 'ordered' || st === 'partially_received') return 'info';
+		if (st === 'cancelled') return 'error';
+		return 'warning';
+	};
+
 	return (
 		<Paper
 			variant="outlined"
@@ -254,14 +388,14 @@ export function JobWorkOrderAccountsPanel({
 						variant="h6"
 						sx={{ fontWeight: 700, fontSize: 16 }}
 					>
-						Work Order Accounts & Multi-Term Payments
+						Work Order Accounts, PO & Payments
 					</Typography>
 					<Typography
 						variant="caption"
 						color="text.secondary"
 					>
-						Plan multi-term installments (e.g. 30% Advance / 40% Mid / 30% Final), record advances or part
-						payments, and track live balance due
+						Live payable calculation (Good Qty × Rate − Damaged/Missing Deductions). Managers can raise a
+						standard PO; Admin can Direct Pay to auto-generate & approve the PO in one step.
 					</Typography>
 				</Box>
 				<Stack
@@ -281,6 +415,30 @@ export function JobWorkOrderAccountsPanel({
 					>
 						Print Order Bill
 					</Button>
+					{(canRaisePo || canManage) && order.status !== 'cancelled' && (
+						<Button
+							size="small"
+							variant="outlined"
+							color="primary"
+							onClick={openRaisePoModal}
+							startIcon={<FuseSvgIcon size={15}>lucide:file-plus-2</FuseSvgIcon>}
+							sx={{ textTransform: 'none', fontWeight: 700 }}
+						>
+							Raise PO
+						</Button>
+					)}
+					{isAdmin && order.status !== 'cancelled' && (
+						<Button
+							size="small"
+							variant="contained"
+							color="success"
+							onClick={openDirectPayModal}
+							startIcon={<FuseSvgIcon size={15}>lucide:zap</FuseSvgIcon>}
+							sx={{ textTransform: 'none', fontWeight: 700 }}
+						>
+							Direct Pay (Auto PO)
+						</Button>
+					)}
 					{canManage && order.status !== 'cancelled' && (
 						<>
 							<Button
@@ -290,17 +448,17 @@ export function JobWorkOrderAccountsPanel({
 								startIcon={<FuseSvgIcon size={15}>lucide:calendar-clock</FuseSvgIcon>}
 								sx={{ textTransform: 'none', fontWeight: 600 }}
 							>
-								{terms.length > 0 ? 'Edit Payment Terms' : 'Set Payment Terms'}
+								{terms.length > 0 ? 'Edit Terms' : 'Payment Terms'}
 							</Button>
 							<Button
 								size="small"
-								variant="contained"
+								variant="outlined"
 								color="success"
 								onClick={() => openPayModal()}
 								startIcon={<FuseSvgIcon size={15}>lucide:indian-rupee</FuseSvgIcon>}
-								sx={{ textTransform: 'none', fontWeight: 700 }}
+								sx={{ textTransform: 'none', fontWeight: 600 }}
 							>
-								Record Payment / Advance
+								Record Advance / Term Pay
 							</Button>
 						</>
 					)}
@@ -323,7 +481,7 @@ export function JobWorkOrderAccountsPanel({
 								variant="caption"
 								color="text.secondary"
 							>
-								Order Value / Billed
+								Total Payable (Contract / PO)
 							</Typography>
 							<Typography sx={{ fontWeight: 800, fontSize: 17 }}>
 								{fmtCurrency(summary?.contract_total ?? 0)}
@@ -332,7 +490,8 @@ export function JobWorkOrderAccountsPanel({
 								variant="caption"
 								color="text.secondary"
 							>
-								Billed: {fmtCurrency(summary?.total_billed_payable ?? 0)}
+								Est: {fmtCurrency(summary?.estimated_value ?? 0)} · Earned:{' '}
+								{fmtCurrency(summary?.earned_net_payable ?? 0)}
 							</Typography>
 						</Paper>
 						<Paper
@@ -352,8 +511,8 @@ export function JobWorkOrderAccountsPanel({
 								variant="caption"
 								color="text.secondary"
 							>
-								Adv: {fmtCurrency(summary?.advance_paid ?? 0)} · Bills:{' '}
-								{fmtCurrency(summary?.bill_installments_paid ?? 0)}
+								POs: {fmtCurrency(summary?.po_total ?? 0)} · Billed:{' '}
+								{fmtCurrency(summary?.total_billed_payable ?? 0)}
 							</Typography>
 						</Paper>
 						<Paper
@@ -364,7 +523,7 @@ export function JobWorkOrderAccountsPanel({
 								variant="caption"
 								color="text.secondary"
 							>
-								Balance Payable
+								Balance To Pay
 							</Typography>
 							<Typography
 								sx={{
@@ -379,7 +538,7 @@ export function JobWorkOrderAccountsPanel({
 								variant="caption"
 								color="text.secondary"
 							>
-								Shortages: {fmtCurrency(summary?.shortage_deductions ?? 0)}
+								Dmg / Miss Deductions: {fmtCurrency(summary?.shortage_deductions ?? 0)}
 							</Typography>
 						</Paper>
 						<Paper
@@ -403,6 +562,266 @@ export function JobWorkOrderAccountsPanel({
 							/>
 						</Paper>
 					</div>
+
+					{/* Payable Breakdown — clearly answers "What is the payment to pay?" */}
+					<Box>
+						<Typography
+							variant="subtitle2"
+							sx={{ fontWeight: 700, mb: 1 }}
+						>
+							Payable Calculation Breakdown ({payableBreakdown.length} assignment
+							{payableBreakdown.length === 1 ? '' : 's'})
+						</Typography>
+						{payableBreakdown.length === 0 ? (
+							<Alert severity="info">
+								No job worker assigned with a rate yet for the{' '}
+								<b>
+									{fmtQty(order.qty_for_job_work)} {order.uom_code}
+								</b>{' '}
+								job work quantity. Assign a job worker (with rate per {order.uom_code}) on the active
+								stage above, OR click <b>Raise PO</b>{' '}
+								{isAdmin ? (
+									<>
+										/ <b>Direct Pay (Auto PO)</b>
+									</>
+								) : null}{' '}
+								to set the rate and generate the PO directly.
+							</Alert>
+						) : (
+							<TableContainer
+								component={Paper}
+								variant="outlined"
+								sx={{ borderRadius: 2 }}
+							>
+								<Table size="small">
+									<TableHead>
+										<TableRow>
+											<TableCell sx={{ fontWeight: 700 }}>External Worker / Stage</TableCell>
+											<TableCell
+												align="right"
+												sx={{ fontWeight: 700 }}
+											>
+												Assigned
+											</TableCell>
+											<TableCell
+												align="right"
+												sx={{ fontWeight: 700 }}
+											>
+												Good / Dmg / Miss
+											</TableCell>
+											<TableCell
+												align="right"
+												sx={{ fontWeight: 700 }}
+											>
+												Rate
+											</TableCell>
+											<TableCell
+												align="right"
+												sx={{ fontWeight: 700 }}
+											>
+												Est. Total
+											</TableCell>
+											<TableCell
+												align="right"
+												sx={{ fontWeight: 700 }}
+											>
+												Deductions
+											</TableCell>
+											<TableCell
+												align="right"
+												sx={{ fontWeight: 700 }}
+											>
+												Earned To Pay
+											</TableCell>
+										</TableRow>
+									</TableHead>
+									<TableBody>
+										{payableBreakdown.map((row) => (
+											<TableRow
+												key={row.assignment_id}
+												hover
+											>
+												<TableCell>
+													<b>{row.worker_name}</b> ({row.worker_code})
+													<Typography
+														variant="caption"
+														color="text.secondary"
+														sx={{ display: 'block' }}
+													>
+														{row.stage_name}
+														{row.job_type_name ? ` · ${row.job_type_name}` : ''}
+														{row.worker_phone ? ` · Ph: ${row.worker_phone}` : ''}
+													</Typography>
+												</TableCell>
+												<TableCell align="right">
+													{fmtQty(row.assigned_qty)} {row.uom_code}
+												</TableCell>
+												<TableCell align="right">
+													<Typography
+														component="span"
+														sx={{ fontWeight: 700, color: 'success.main', fontSize: 13 }}
+													>
+														{fmtQty(row.good_qty)}
+													</Typography>
+													{(row.damaged_qty > 0 || row.missing_qty > 0) && (
+														<Typography
+															variant="caption"
+															color="error.main"
+															sx={{ display: 'block' }}
+														>
+															Dmg: {fmtQty(row.damaged_qty)} · Miss: {fmtQty(row.missing_qty)}
+														</Typography>
+													)}
+												</TableCell>
+												<TableCell align="right">
+													{fmtCurrency(row.rate)} / {row.uom_code}
+												</TableCell>
+												<TableCell align="right">{fmtCurrency(row.estimated_amount)}</TableCell>
+												<TableCell
+													align="right"
+													sx={{ color: row.deductions > 0 ? 'error.main' : 'text.secondary' }}
+												>
+													{row.deductions > 0 ? `-${fmtCurrency(row.deductions)}` : '—'}
+												</TableCell>
+												<TableCell
+													align="right"
+													sx={{ fontWeight: 800, color: 'primary.main' }}
+												>
+													{fmtCurrency(row.earned_net)}
+												</TableCell>
+											</TableRow>
+										))}
+									</TableBody>
+								</Table>
+							</TableContainer>
+						)}
+					</Box>
+
+					{/* Linked Purchase Orders (Raised by Manager or Auto-Generated by Admin Direct Pay) */}
+					<Box>
+						<Stack
+							direction="row"
+							justifyContent="space-between"
+							alignItems="center"
+							sx={{ mb: 1 }}
+						>
+							<Typography
+								variant="subtitle2"
+								sx={{ fontWeight: 700 }}
+							>
+								Purchase Orders (PO) Linked to This Order ({purchaseOrders.length})
+							</Typography>
+						</Stack>
+						{purchaseOrders.length === 0 ? (
+							<Alert severity="warning">
+								No Purchase Order raised yet. Manager can click <b>Raise PO</b> for the standard
+								approval flow{isAdmin ? ', or Admin can click Direct Pay (Auto PO) to pay & auto-approve a PO immediately.' : '.'}
+							</Alert>
+						) : (
+							<TableContainer
+								component={Paper}
+								variant="outlined"
+								sx={{ borderRadius: 2 }}
+							>
+								<Table size="small">
+									<TableHead>
+										<TableRow>
+											<TableCell sx={{ fontWeight: 700 }}>PO Number</TableCell>
+											<TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
+											<TableCell sx={{ fontWeight: 700 }}>External Vendor / Worker</TableCell>
+											<TableCell
+												align="right"
+												sx={{ fontWeight: 700 }}
+											>
+												Qty
+											</TableCell>
+											<TableCell
+												align="right"
+												sx={{ fontWeight: 700 }}
+											>
+												PO Total
+											</TableCell>
+											<TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
+											<TableCell
+												align="right"
+												sx={{ fontWeight: 700 }}
+											>
+												Actions
+											</TableCell>
+										</TableRow>
+									</TableHead>
+									<TableBody>
+										{purchaseOrders.map((po) => (
+											<TableRow
+												key={po.id}
+												hover
+											>
+												<TableCell>
+													<b>{po.order_number}</b>
+													{po.created_by_name && (
+														<Typography
+															variant="caption"
+															color="text.secondary"
+															sx={{ display: 'block' }}
+														>
+															By {po.created_by_name}
+															{po.approved_by_name ? ` · Approved by ${po.approved_by_name}` : ''}
+														</Typography>
+													)}
+												</TableCell>
+												<TableCell>{fmtDate(po.order_date)}</TableCell>
+												<TableCell>{po.supplier_name}</TableCell>
+												<TableCell align="right">
+													{fmtQty(po.total_qty)} {order.uom_code}
+												</TableCell>
+												<TableCell
+													align="right"
+													sx={{ fontWeight: 700 }}
+												>
+													{fmtCurrency(po.grand_total)}
+												</TableCell>
+												<TableCell>
+													<Chip
+														size="small"
+														label={po.status_display}
+														color={poStatusColor(po.status)}
+													/>
+												</TableCell>
+												<TableCell align="right">
+													<Stack
+														direction="row"
+														spacing={0.5}
+														justifyContent="flex-end"
+													>
+														<Button
+															size="small"
+															variant="outlined"
+															component={Link}
+															to={`/apps/purchases/orders/${po.id}`}
+															sx={{ textTransform: 'none', py: 0.2, fontSize: 12 }}
+														>
+															View PO
+														</Button>
+														<Button
+															size="small"
+															variant="outlined"
+															color="inherit"
+															component={Link}
+															to={`/apps/purchases/orders/${po.id}/print`}
+															startIcon={<FuseSvgIcon size={12}>lucide:printer</FuseSvgIcon>}
+															sx={{ textTransform: 'none', py: 0.2, fontSize: 12 }}
+														>
+															Print
+														</Button>
+													</Stack>
+												</TableCell>
+											</TableRow>
+										))}
+									</TableBody>
+								</Table>
+							</TableContainer>
+						)}
+					</Box>
 
 					{/* Planned Multi-Term Payment Schedule */}
 					{terms.length > 0 && (
@@ -1080,6 +1499,212 @@ export function JobWorkOrderAccountsPanel({
 					label="Reason"
 					value={cancelReason}
 					onChange={(e) => setCancelReason(e.target.value)}
+				/>
+			</FormDialog>
+
+			{/* Modal 4: Raise PO (Manager / Admin — standard PO approval flow) */}
+			<FormDialog
+				open={poOpen}
+				onClose={() => setPoOpen(false)}
+				title={`Raise Purchase Order — ${order.order_number}`}
+				submitLabel="Raise Draft PO"
+				saving={raiseOrderPo.isPending}
+				onSubmit={submitRaisePo}
+				maxWidth="sm"
+			>
+				<Alert severity="info">
+					Creates a standard <b>Draft Purchase Order</b> in Purchases linked to <b>{order.order_number}</b>{' '}
+					({order.product_name}) for Admin approval & payment via the usual PO workflow.
+				</Alert>
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<TextField
+						select
+						size="small"
+						label="External Job Worker / Unit"
+						value={poWorkerId}
+						onChange={(e) => setPoWorkerId(e.target.value ? Number(e.target.value) : '')}
+					>
+						<MenuItem value="">
+							{order.warehouse_name ? `External Warehouse (${order.warehouse_name})` : 'Auto-detect'}
+						</MenuItem>
+						{workers.map((w) => (
+							<MenuItem
+								key={w.id}
+								value={w.id}
+							>
+								{w.name} ({w.worker_code})
+							</MenuItem>
+						))}
+					</TextField>
+					<TextField
+						size="small"
+						type="date"
+						label="Expected Delivery Date"
+						value={poDueDate}
+						onChange={(e) => setPoDueDate(e.target.value)}
+						slotProps={{ inputLabel: { shrink: true } }}
+					/>
+					<TextField
+						size="small"
+						type="number"
+						label={`Quantity (${order.uom_code}) *`}
+						value={poQty}
+						onChange={(e) => setPoQty(e.target.value)}
+						slotProps={{ htmlInput: { min: 0, step: 'any' } }}
+					/>
+					<TextField
+						size="small"
+						type="number"
+						label={`Job Work Rate (₹ / ${order.uom_code})`}
+						value={poRate}
+						onChange={(e) => setPoRate(e.target.value)}
+						slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
+					/>
+				</div>
+				<Paper
+					variant="outlined"
+					sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}
+				>
+					<Stack
+						direction="row"
+						justifyContent="space-between"
+						alignItems="center"
+					>
+						<Typography
+							variant="body2"
+							color="text.secondary"
+						>
+							Calculated PO Value ({fmtQty(Number(poQty || 0))} {order.uom_code} × ₹
+							{Number(poRate || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })})
+						</Typography>
+						<Typography sx={{ fontWeight: 800, fontSize: 16, color: 'primary.main' }}>
+							{fmtCurrency(Number(poQty || 0) * Number(poRate || 0))}
+						</Typography>
+					</Stack>
+				</Paper>
+				<TextField
+					size="small"
+					label="Remarks (optional)"
+					value={poRemarks}
+					onChange={(e) => setPoRemarks(e.target.value)}
+					placeholder="e.g. Stitching & cutting charges for external warehouse"
+				/>
+			</FormDialog>
+
+			{/* Modal 5: Admin Direct Pay (Auto-generates & approves PO + records payment) */}
+			<FormDialog
+				open={directPayOpen}
+				onClose={() => setDirectPayOpen(false)}
+				title={`Admin Direct Pay (Auto PO) — ${order.order_number}`}
+				submitLabel="Pay Now & Auto-Generate PO"
+				saving={adminDirectPay.isPending}
+				onSubmit={submitDirectPay}
+				maxWidth="sm"
+			>
+				<Alert severity="success">
+					<b>One-Step Admin Payment:</b> Automatically generates &amp; approves a Purchase Order (or
+					approves an existing Draft PO on this order) and immediately posts the payment to the ledger.
+				</Alert>
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<TextField
+						select
+						size="small"
+						label="External Job Worker / Unit"
+						value={dpWorkerId}
+						onChange={(e) => setDpWorkerId(e.target.value ? Number(e.target.value) : '')}
+					>
+						<MenuItem value="">
+							{order.warehouse_name ? `External Warehouse (${order.warehouse_name})` : 'Auto-detect'}
+						</MenuItem>
+						{workers.map((w) => (
+							<MenuItem
+								key={w.id}
+								value={w.id}
+							>
+								{w.name} ({w.worker_code})
+							</MenuItem>
+						))}
+					</TextField>
+					<TextField
+						size="small"
+						type="date"
+						label="Payment Date"
+						value={dpDate}
+						onChange={(e) => setDpDate(e.target.value)}
+						slotProps={{ inputLabel: { shrink: true } }}
+					/>
+					<TextField
+						size="small"
+						type="number"
+						label={`PO Qty (${order.uom_code})`}
+						value={dpQty}
+						onChange={(e) => {
+							const q = e.target.value;
+							setDpQty(q);
+							if (Number(dpRate || 0) > 0 && Number(q || 0) > 0) {
+								setDpAmount(String(Number((Number(q) * Number(dpRate)).toFixed(2))));
+							}
+						}}
+						slotProps={{ htmlInput: { min: 0, step: 'any' } }}
+					/>
+					<TextField
+						size="small"
+						type="number"
+						label={`Rate (₹ / ${order.uom_code})`}
+						value={dpRate}
+						onChange={(e) => {
+							const r = e.target.value;
+							setDpRate(r);
+							if (Number(dpQty || 0) > 0 && Number(r || 0) > 0) {
+								setDpAmount(String(Number((Number(dpQty) * Number(r)).toFixed(2))));
+							}
+						}}
+						slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
+					/>
+					<TextField
+						size="small"
+						type="number"
+						label="Amount To Pay Now (₹) *"
+						value={dpAmount}
+						onChange={(e) => setDpAmount(e.target.value)}
+						slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
+					/>
+					<TextField
+						size="small"
+						type="number"
+						label="TDS Deducted (₹)"
+						value={dpTds}
+						onChange={(e) => setDpTds(e.target.value)}
+						slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
+					/>
+					<TextField
+						select
+						size="small"
+						label="Payment Mode"
+						value={dpMode}
+						onChange={(e) => setDpMode(e.target.value)}
+					>
+						{['NEFT', 'RTGS', 'IMPS', 'UPI', 'Bank Transfer', 'Cheque', 'Cash'].map((m) => (
+							<MenuItem
+								key={m}
+								value={m}
+							>
+								{m}
+							</MenuItem>
+						))}
+					</TextField>
+					<TextField
+						size="small"
+						label="UTR / Cheque / Ref No."
+						value={dpRef}
+						onChange={(e) => setDpRef(e.target.value)}
+					/>
+				</div>
+				<TextField
+					size="small"
+					label="Remarks (optional)"
+					value={dpRemarks}
+					onChange={(e) => setDpRemarks(e.target.value)}
 				/>
 			</FormDialog>
 		</Paper>
