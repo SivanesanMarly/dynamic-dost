@@ -98,7 +98,7 @@ export default function WarehousesView() {
 				</Typography>
 			)
 		},
-		{ accessorKey: 'name', header: 'Warehouse Name', size: 200 },
+		{ accessorKey: 'name', header: 'Workshop / Warehouse Name', size: 220 },
 		{
 			accessorKey: 'warehouse_type', header: 'Type', size: 120,
 			Cell: ({ cell }) => {
@@ -108,7 +108,7 @@ export default function WarehousesView() {
 			}
 		},
 		{
-			accessorKey: 'phone', header: 'Phone Number', size: 140,
+			accessorKey: 'phone', header: 'Contact Number', size: 145,
 			Cell: ({ row }) => (
 				<Typography variant="body2">
 					{row.original.phone || '—'}
@@ -225,7 +225,7 @@ export default function WarehousesView() {
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<TextField
-							label="Warehouse Name *"
+							label={form.warehouse_type === 'external' ? 'Workshop / External Warehouse Name *' : 'Warehouse Name *'}
 							value={form.name}
 							onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
 							error={!!errors.name}
@@ -249,11 +249,11 @@ export default function WarehousesView() {
 							fullWidth
 						>
 							<MenuItem value="internal">Internal Warehouse (In-House Factory Store)</MenuItem>
-							<MenuItem value="external">External Warehouse (Outward Job Work / Vendor Hub)</MenuItem>
+							<MenuItem value="external">External Workshop / Warehouse (Outward Job Work)</MenuItem>
 							<MenuItem value="both">General (Both Internal & External)</MenuItem>
 						</TextField>
 						<TextField
-							label="Phone Number"
+							label="Contact Number"
 							value={form.phone}
 							onChange={(e) => setForm(f => ({ ...f, phone: e.target.value }))}
 							placeholder="e.g. +91 98422 12345"
