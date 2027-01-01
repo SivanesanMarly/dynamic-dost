@@ -83,11 +83,13 @@ export function AssignWorkerDialog({
 	open,
 	stage,
 	order,
+	initialQty,
 	onClose
 }: {
 	open: boolean;
 	stage: JobWorkStage | null;
 	order: JobWorkOrder | null;
+	initialQty?: number | null;
 	onClose: () => void;
 }) {
 	const {
@@ -128,7 +130,13 @@ export function AssignWorkerDialog({
 
 	const planned = Number(stage?.planned_qty ?? order?.qty_for_job_work ?? 0);
 	const alreadyAssigned = Number(stage?.assigned_total ?? 0);
-	const remaining = Math.max(0, planned - alreadyAssigned);
+	const plannedRemaining = Math.max(0, planned - alreadyAssigned);
+	const readyFromPrev =
+		stage?.prev_stage_name && stage?.ready_to_start_qty !== undefined
+			? Math.max(Number(stage.ready_to_start_qty), initialQty ?? 0)
+			: null;
+	const remaining =
+		readyFromPrev !== null ? Math.max(0, Math.min(plannedRemaining, readyFromPrev)) : plannedRemaining;
 
 	const [workerId, setWorkerId] = useState<number | null>(null);
 	const [typeId, setTypeId] = useState<number | null>(null);
@@ -144,7 +152,8 @@ export function AssignWorkerDialog({
 		if (open && stage) {
 			setWorkerId(null);
 			setTypeId(eligibleTypes.length === 1 ? (eligibleTypes[0].id ?? null) : null);
-			setQty(remaining > 0 ? String(remaining) : '');
+			const defaultQty = initialQty && initialQty > 0 ? Math.min(plannedRemaining, initialQty) : remaining;
+			setQty(defaultQty > 0 ? String(defaultQty) : '');
 			setRate('');
 			setRateSource('');
 			setAssignedDate(todayStr());
@@ -154,7 +163,7 @@ export function AssignWorkerDialog({
 			refetchTypes();
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [open, stageId]);
+	}, [open, stageId, initialQty]);
 
 	// Auto-select work type if there is exactly 1 matching type and user hasn't picked one yet
 	useEffect(() => {
@@ -226,7 +235,16 @@ export function AssignWorkerDialog({
 		>
 			<Alert severity="info">
 				Planned: <b>{fmtQty(planned)} {stage.uom_code ?? order?.uom_code ?? ''}</b> · Already assigned:{' '}
-				<b>{fmtQty(alreadyAssigned)}</b> · Remaining: <b>{fmtQty(remaining)}</b>
+				<b>{fmtQty(alreadyAssigned)}</b> ·{' '}
+				{readyFromPrev !== null ? (
+					<>
+						Ready from {stage.prev_stage_name}: <b>{fmtQty(remaining)}</b>
+					</>
+				) : (
+					<>
+						Remaining: <b>{fmtQty(remaining)}</b>
+					</>
+				)}
 			</Alert>
 
 			{remaining <= 0 && (
