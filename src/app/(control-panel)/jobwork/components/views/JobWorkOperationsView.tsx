@@ -7,6 +7,10 @@ import {
 	Button,
 	Chip,
 	CircularProgress,
+	Dialog,
+	DialogActions,
+	DialogContent,
+	DialogTitle,
 	InputAdornment,
 	LinearProgress,
 	MenuItem,
@@ -59,7 +63,7 @@ import {
 } from '../../api/hooks/useJobWorkOperations';
 import { useJobWorkers } from '../../api/hooks/useJobWork';
 import { getErrorMessage } from '../../api/services/jobworkApi';
-import type { JobWorkAssignment, JobWorkBill, JobWorkShortage } from '../../api/types';
+import type { JobWorkAssignment, JobWorkBill, JobWorkReceipt, JobWorkShortage } from '../../api/types';
 
 const TAB_KEYS = ['assignments', 'issues', 'receipts', 'sheets', 'shortages', 'bills', 'scorecard', 'ledger'] as const;
 const TAB_DATE_LABELS = [
@@ -107,6 +111,7 @@ export default function JobWorkOperationsView() {
 	const [createBillOpen, setCreateBillOpen] = useState(false);
 	const [payBillTarget, setPayBillTarget] = useState<JobWorkBill | null>(null);
 	const [cancelBillTarget, setCancelBillTarget] = useState<JobWorkBill | null>(null);
+	const [damageReportTarget, setDamageReportTarget] = useState<JobWorkReceipt | null>(null);
 
 	const dateParams = useMemo(
 		() => ({
@@ -967,7 +972,7 @@ export default function JobWorkOperationsView() {
 								<Table size="small">
 									<TableHead>
 										<TableRow>
-											<TableCell sx={{ fontWeight: 700 }}>Receipt #</TableCell>
+											<TableCell sx={{ fontWeight: 700 }}>Receipt # / Split</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Order / Stage</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Worker</TableCell>
@@ -976,8 +981,9 @@ export default function JobWorkOperationsView() {
 												align="right"
 												sx={{ fontWeight: 700 }}
 											>
-												Good / Dmg / Miss
+												Good Qty
 											</TableCell>
+											<TableCell sx={{ fontWeight: 700 }}>Damage &amp; Report</TableCell>
 											<TableCell sx={{ fontWeight: 700 }}>Yield</TableCell>
 											<TableCell
 												align="right"
@@ -993,6 +999,12 @@ export default function JobWorkOperationsView() {
 											const dmg = Number(x.damaged_qty || 0);
 											const mis = Number(x.missing_qty || 0);
 											const ded = Number(x.shortage_deduction || 0);
+											const hasDamageInfo =
+												dmg > 0 ||
+												mis > 0 ||
+												Boolean(x.damage_report) ||
+												Boolean(x.damage_notes) ||
+												Boolean(x.damage_photo_url);
 											const netVal = Number(
 												x.net_billable_value ?? Math.max(0, Number(x.gross_value || 0) - ded)
 											);
@@ -1002,7 +1014,22 @@ export default function JobWorkOperationsView() {
 													hover
 												>
 													<TableCell>
-														<b>{x.receipt_number}</b>
+														<Stack
+															direction="row"
+															spacing={0.5}
+															alignItems="center"
+															flexWrap="wrap"
+															useFlexGap
+														>
+															<b>{x.receipt_number}</b>
+															<Chip
+																size="small"
+																color="info"
+																variant="outlined"
+																label={`Split #${x.split_number || 1}`}
+																sx={{ height: 18, fontSize: 10, fontWeight: 700 }}
+															/>
+														</Stack>
 														{x.received_by_name && (
 															<Typography
 																variant="caption"
@@ -1035,12 +1062,35 @@ export default function JobWorkOperationsView() {
 													<TableCell align="right">
 														<Box>
 															<b>{fmtQty(x.good_qty)}</b> {x.uom_code}
-															{(dmg > 0 || mis > 0) && (
+															{(Number(x.waste_qty || 0) > 0 || Number(x.rejected_qty || 0) > 0) && (
+																<Typography
+																	variant="caption"
+																	color="text.secondary"
+																	sx={{ display: 'block' }}
+																>
+																	Waste {fmtQty(x.waste_qty)} · Rej {fmtQty(x.rejected_qty)}
+																</Typography>
+															)}
+														</Box>
+													</TableCell>
+													<TableCell>
+														{!hasDamageInfo ? (
+															<Typography
+																variant="caption"
+																color="text.disabled"
+															>
+																No damage
+															</Typography>
+														) : (
+															<Stack
+																spacing={0.5}
+																alignItems="flex-start"
+															>
 																<Stack
 																	direction="row"
 																	spacing={0.5}
-																	justifyContent="flex-end"
-																	sx={{ mt: 0.25 }}
+																	flexWrap="wrap"
+																	useFlexGap
 																>
 																	{dmg > 0 && (
 																		<Chip
@@ -1061,17 +1111,43 @@ export default function JobWorkOperationsView() {
 																		/>
 																	)}
 																</Stack>
-															)}
-															{(Number(x.waste_qty || 0) > 0 || Number(x.rejected_qty || 0) > 0) && (
-																<Typography
-																	variant="caption"
-																	color="text.secondary"
-																	sx={{ display: 'block' }}
+																{(x.damage_report || x.damage_notes) && (
+																	<Typography
+																		variant="caption"
+																		color="text.secondary"
+																		sx={{
+																			maxWidth: 200,
+																			display: '-webkit-box',
+																			WebkitLineClamp: 2,
+																			WebkitBoxOrient: 'vertical',
+																			overflow: 'hidden'
+																		}}
+																	>
+																		{x.damage_report || x.damage_notes}
+																	</Typography>
+																)}
+																<Button
+																	size="small"
+																	variant="text"
+																	color="warning"
+																	onClick={() => setDamageReportTarget(x)}
+																	startIcon={
+																		<FuseSvgIcon size={13}>
+																			{x.damage_photo_url ? 'lucide:image' : 'lucide:file-text'}
+																		</FuseSvgIcon>
+																	}
+																	sx={{
+																		textTransform: 'none',
+																		p: 0,
+																		minHeight: 0,
+																		fontSize: 11.5,
+																		fontWeight: 700
+																	}}
 																>
-																	Waste {fmtQty(x.waste_qty)} · Rej {fmtQty(x.rejected_qty)}
-																</Typography>
-															)}
-														</Box>
+																	{x.damage_photo_url ? 'View Report & Photo' : 'View Damage Report'}
+																</Button>
+															</Stack>
+														)}
 													</TableCell>
 													<TableCell>
 														<YieldChip pct={x.yield_percent} />
@@ -1110,7 +1186,7 @@ export default function JobWorkOperationsView() {
 										})}
 										{filteredReceipts.length === 0 && (
 											<EmptyRow
-												colSpan={9}
+												colSpan={10}
 												message="No Inward Receipt DCs found for the selected filters."
 											/>
 										)}
@@ -2018,6 +2094,160 @@ export default function JobWorkOperationsView() {
 					}
 				}}
 			/>
+			<Dialog
+				open={!!damageReportTarget}
+				onClose={() => setDamageReportTarget(null)}
+				maxWidth="sm"
+				fullWidth
+			>
+				<DialogTitle>
+					<Stack
+						direction="row"
+						justifyContent="space-between"
+						alignItems="center"
+					>
+						<span>
+							Damage Report — {damageReportTarget?.receipt_number} (Split #
+							{damageReportTarget?.split_number || 1})
+						</span>
+						<Chip
+							size="small"
+							color="warning"
+							label={damageReportTarget?.order_number}
+						/>
+					</Stack>
+				</DialogTitle>
+				<DialogContent dividers>
+					{damageReportTarget && (
+						<Stack spacing={2}>
+							<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+								<Paper
+									variant="outlined"
+									sx={{ p: 1, borderRadius: 2 }}
+								>
+									<Typography
+										variant="caption"
+										color="text.secondary"
+									>
+										Good Qty
+									</Typography>
+									<Typography sx={{ fontWeight: 700, color: 'success.main' }}>
+										{fmtQty(damageReportTarget.good_qty)} {damageReportTarget.uom_code}
+									</Typography>
+								</Paper>
+								<Paper
+									variant="outlined"
+									sx={{ p: 1, borderRadius: 2 }}
+								>
+									<Typography
+										variant="caption"
+										color="text.secondary"
+									>
+										Damaged Qty
+									</Typography>
+									<Typography sx={{ fontWeight: 700, color: 'warning.main' }}>
+										{fmtQty(damageReportTarget.damaged_qty || 0)} {damageReportTarget.uom_code}
+									</Typography>
+								</Paper>
+								<Paper
+									variant="outlined"
+									sx={{ p: 1, borderRadius: 2 }}
+								>
+									<Typography
+										variant="caption"
+										color="text.secondary"
+									>
+										Missing Qty
+									</Typography>
+									<Typography sx={{ fontWeight: 700, color: 'error.main' }}>
+										{fmtQty(damageReportTarget.missing_qty || 0)} {damageReportTarget.uom_code}
+									</Typography>
+								</Paper>
+								<Paper
+									variant="outlined"
+									sx={{ p: 1, borderRadius: 2 }}
+								>
+									<Typography
+										variant="caption"
+										color="text.secondary"
+									>
+										Deduction
+									</Typography>
+									<Typography sx={{ fontWeight: 700, color: 'error.main' }}>
+										{fmtCurrency(damageReportTarget.shortage_deduction || 0)}
+									</Typography>
+								</Paper>
+							</div>
+
+							<Box>
+								<Typography
+									variant="caption"
+									color="text.secondary"
+									sx={{ fontWeight: 700, textTransform: 'uppercase' }}
+								>
+									Inspection Report / Reason
+								</Typography>
+								<Paper
+									variant="outlined"
+									sx={{ p: 1.5, mt: 0.5, borderRadius: 2, whiteSpace: 'pre-wrap' }}
+								>
+									<Typography variant="body2">
+										{damageReportTarget.damage_report ||
+											damageReportTarget.damage_notes ||
+											'No written report provided.'}
+									</Typography>
+								</Paper>
+							</Box>
+
+							{damageReportTarget.damage_photo_url && (
+								<Box>
+									<Typography
+										variant="caption"
+										color="text.secondary"
+										sx={{ fontWeight: 700, textTransform: 'uppercase', display: 'block', mb: 0.5 }}
+									>
+										Uploaded Damage Photo
+									</Typography>
+									<Box
+										component="img"
+										src={damageReportTarget.damage_photo_url}
+										alt="Damage evidence"
+										sx={{
+											width: '100%',
+											maxHeight: 360,
+											objectFit: 'contain',
+											borderRadius: 2,
+											border: '1px solid',
+											borderColor: 'divider'
+										}}
+									/>
+								</Box>
+							)}
+						</Stack>
+					)}
+				</DialogContent>
+				<DialogActions>
+					{damageReportTarget?.damage_photo_url && (
+						<Button
+							component="a"
+							href={damageReportTarget.damage_photo_url}
+							target="_blank"
+							rel="noreferrer"
+							startIcon={<FuseSvgIcon size={15}>lucide:external-link</FuseSvgIcon>}
+							sx={{ textTransform: 'none' }}
+						>
+							Open Full Image
+						</Button>
+					)}
+					<Button
+						onClick={() => setDamageReportTarget(null)}
+						variant="contained"
+						sx={{ textTransform: 'none' }}
+					>
+						Close
+					</Button>
+				</DialogActions>
+			</Dialog>
 		</PageShell>
 	);
 }

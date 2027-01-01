@@ -529,6 +529,7 @@ export interface JobWorkIssue {
 export interface JobWorkReceipt {
 	id: number;
 	receipt_number: string;
+	split_number?: number;
 	assignment: number;
 	order_id: number;
 	order_number: string;
@@ -555,6 +556,9 @@ export interface JobWorkReceipt {
 	damage_deduction_rate?: Decimal;
 	missing_deduction_rate?: Decimal;
 	damage_notes?: string;
+	damage_report?: string;
+	damage_photo?: string | null;
+	damage_photo_url?: string | null;
 	yield_percent: number;
 	rolls_used: Decimal;
 	pullers_used: Decimal;

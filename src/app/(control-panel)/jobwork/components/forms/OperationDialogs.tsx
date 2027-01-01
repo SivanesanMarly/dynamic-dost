@@ -1828,6 +1828,9 @@ export function ReceiveMaterialDialog({
 	const [damageDeductionRate, setDamageDeductionRate] = useState('0');
 	const [missingDeductionRate, setMissingDeductionRate] = useState('0');
 	const [damageNotes, setDamageNotes] = useState('');
+	const [damageReport, setDamageReport] = useState('');
+	const [damagePhoto, setDamagePhoto] = useState<File | null>(null);
+	const [damagePhotoPreview, setDamagePhotoPreview] = useState<string | null>(null);
 	const [wasteQty, setWasteQty] = useState('0');
 	const [rejectedQty, setRejectedQty] = useState('0');
 	const [rollsUsed, setRollsUsed] = useState('0');
@@ -1837,36 +1840,19 @@ export function ReceiveMaterialDialog({
 	const assignmentId = assignment?.id ?? null;
 
 	const pickDefaultReceiveWarehouse = (list: WhOpt[]) => {
-		if (assignmentMode === 'internal') {
-			return (
-				list.find((w) => w.code?.toUpperCase() === 'INT-WIP')?.id ??
-				list.find((w) => w.code?.toUpperCase() === 'INT-FG')?.id ??
-				(assignment?.order_warehouse && list.some((w) => w.id === assignment.order_warehouse)
-					? assignment.order_warehouse
-					: null) ??
-				list.find((w) => w.warehouse_type === 'internal')?.id ??
-				list[0]?.id ??
-				null
-			);
-		}
-		if (assignmentMode === 'external') {
-			return (
-				list.find((w) => w.code?.toUpperCase() === 'EXT-RET')?.id ??
-				list.find((w) => w.code?.toUpperCase() === 'WIP')?.id ??
-				(assignment?.order_warehouse && list.some((w) => w.id === assignment.order_warehouse)
-					? assignment.order_warehouse
-					: null) ??
-				list.find((w) => w.warehouse_type === 'external')?.id ??
-				list[0]?.id ??
-				null
-			);
-		}
 		return (
-			list.find((w) => w.code?.toUpperCase() === 'WIP')?.id ??
+			list.find((w) => w.code?.toUpperCase() === 'INT-FG')?.id ??
 			list.find((w) => w.code?.toUpperCase() === 'FG')?.id ??
+			list.find((w) => w.code?.toUpperCase() === 'MAIN')?.id ??
 			list[0]?.id ??
 			null
 		);
+	};
+
+	const handleDamagePhotoChange = (file: File | null) => {
+		if (damagePhotoPreview) URL.revokeObjectURL(damagePhotoPreview);
+		setDamagePhoto(file);
+		setDamagePhotoPreview(file ? URL.createObjectURL(file) : null);
 	};
 
 	useEffect(() => {
@@ -1875,12 +1861,15 @@ export function ReceiveMaterialDialog({
 			setProductId(assignment.product_id ?? null);
 			setUomId(assignment.order_uom_id ?? null);
 			setReceiptDate(todayStr());
-			setGoodQty(Number(assignment.pending_qty) > 0 ? String(assignment.pending_qty) : '');
+			// Split Receipt mode: do NOT auto-fill full remaining qty; let user enter the exact split batch qty received
+			setGoodQty('');
 			setDamagedQty('0');
 			setMissingQty('0');
 			setDamageDeductionRate('0');
 			setMissingDeductionRate('0');
 			setDamageNotes('');
+			setDamageReport('');
+			handleDamagePhotoChange(null);
 			setWasteQty('0');
 			setRejectedQty('0');
 			setRollsUsed('0');
@@ -1901,6 +1890,7 @@ export function ReceiveMaterialDialog({
 
 	if (!assignment) return null;
 
+	const nextSplitNum = (assignment.receipts_count ?? 0) + 1;
 	const pendingNum = Number(assignment.pending_qty || 0);
 	const g = Number(goodQty || 0);
 	const dmg = Number(damagedQty || 0);
@@ -1910,7 +1900,7 @@ export function ReceiveMaterialDialog({
 	const w = Number(wasteQty || 0);
 	const r = Number(rejectedQty || 0);
 	const accountedThisBatch = g + dmg + mis;
-	const unaccountedGap = Math.max(0, pendingNum - accountedThisBatch);
+	const remainingAfterSplit = Math.max(0, pendingNum - accountedThisBatch);
 	const exceedsPending = accountedThisBatch > pendingNum + 0.0001;
 	const totalOut = g + dmg + mis + w + r;
 	const yieldPct = totalOut > 0 ? (g / totalOut) * 100 : 100;
@@ -1939,15 +1929,20 @@ export function ReceiveMaterialDialog({
 				damage_deduction_rate: damageDeductionRate || '0',
 				missing_deduction_rate: missingDeductionRate || '0',
 				damage_notes: damageNotes,
+				damage_report: damageReport,
+				damage_photo: damagePhoto,
 				waste_qty: wasteQty || '0',
 				rejected_qty: rejectedQty || '0',
 				rolls_used: rollsUsed || '0',
 				pullers_used: pullersUsed || '0',
 				remarks
 			});
-			enqueueSnackbar('Out-product receipt posted (stock, damaged/missing & billable value updated)', {
-				variant: 'success'
-			});
+			enqueueSnackbar(
+				remainingAfterSplit > 0
+					? `Split Receive DC #${nextSplitNum} posted (${fmtQty(remainingAfterSplit)} ${assignment.uom_code} remaining for next split)`
+					: `Final Split Receive DC #${nextSplitNum} posted — full order received!`,
+				{ variant: 'success' }
+			);
 			onClose();
 		} catch (e) {
 			await fail(e);
@@ -1957,8 +1952,8 @@ export function ReceiveMaterialDialog({
 	return (
 		<FormDialog
 			open={open}
-			title={`Receive Out-Product & Damaged/Missing QC — ${assignment.worker_name}`}
-			submitLabel="Post Receipt & Update Payable"
+			title={`Split Receive DC #${nextSplitNum} — ${assignment.worker_name}`}
+			submitLabel={`Post Split Receipt #${nextSplitNum}`}
 			saving={create.isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
@@ -1973,22 +1968,71 @@ export function ReceiveMaterialDialog({
 			)}
 
 			<Alert severity="info">
-				Assigned: <b>{fmtQty(assignment.assigned_qty)}</b> · Good so far:{' '}
-				<b>{fmtQty(assignment.received_qty)}</b>
-				{Number(assignment.damaged_qty || 0) > 0 && (
-					<>
-						{' '}
-						· Damaged: <b>{fmtQty(assignment.damaged_qty)}</b>
-					</>
-				)}
-				{Number(assignment.missing_qty || 0) > 0 && (
-					<>
-						{' '}
-						· Missing: <b>{fmtQty(assignment.missing_qty)}</b>
-					</>
-				)}{' '}
-				· Pending: <b>{fmtQty(assignment.pending_qty)} {assignment.uom_code}</b>. Worker payment is computed
-				strictly from <b>Good Qty</b> minus any Damaged / Missing deductions.
+				<Stack
+					direction={{ xs: 'column', sm: 'row' }}
+					spacing={1}
+					justifyContent="space-between"
+					alignItems={{ xs: 'flex-start', sm: 'center' }}
+					flexWrap="wrap"
+				>
+					<Box>
+						<Chip
+							size="small"
+							color="primary"
+							label={`Split Batch #${nextSplitNum}`}
+							sx={{ mr: 1, height: 20, fontSize: 11, fontWeight: 700 }}
+						/>
+						Assigned: <b>{fmtQty(assignment.assigned_qty)}</b> · Received so far:{' '}
+						<b>{fmtQty(assignment.received_qty)}</b>
+						{Number(assignment.damaged_qty || 0) > 0 && (
+							<>
+								{' '}
+								· Damaged: <b>{fmtQty(assignment.damaged_qty)}</b>
+							</>
+						)}
+						{Number(assignment.missing_qty || 0) > 0 && (
+							<>
+								{' '}
+								· Missing: <b>{fmtQty(assignment.missing_qty)}</b>
+							</>
+						)}{' '}
+						· Remaining: <b>{fmtQty(assignment.pending_qty)} {assignment.uom_code}</b>
+					</Box>
+					{pendingNum > 0 && (
+						<Stack
+							direction="row"
+							spacing={0.5}
+							flexWrap="wrap"
+							useFlexGap
+						>
+							<Chip
+								size="small"
+								variant="outlined"
+								clickable
+								label={`25% (${fmtQty(Math.round(pendingNum * 0.25))})`}
+								onClick={() => setGoodQty(String(Math.max(1, Math.round(pendingNum * 0.25))))}
+								sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+							/>
+							<Chip
+								size="small"
+								variant="outlined"
+								clickable
+								label={`50% (${fmtQty(Math.round(pendingNum * 0.5))})`}
+								onClick={() => setGoodQty(String(Math.max(1, Math.round(pendingNum * 0.5))))}
+								sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+							/>
+							<Chip
+								size="small"
+								variant="outlined"
+								color="primary"
+								clickable
+								label={`Full Balance (${fmtQty(pendingNum)})`}
+								onClick={() => setGoodQty(String(pendingNum))}
+								sx={{ height: 22, fontSize: 11, fontWeight: 600 }}
+							/>
+						</Stack>
+					)}
+				</Stack>
 			</Alert>
 
 			{!warehousesLoading && warehouses.length === 0 && (
@@ -2013,13 +2057,7 @@ export function ReceiveMaterialDialog({
 						<TextField
 							{...p}
 							size="small"
-							label={
-								assignmentMode === 'internal'
-									? 'Receiving Internal Warehouse *'
-									: assignmentMode === 'external'
-										? 'Receiving Warehouse *'
-										: 'Receiving Warehouse *'
-							}
+							label="Receiving Warehouse *"
 							placeholder="Choose warehouse..."
 						/>
 					)}
@@ -2089,30 +2127,31 @@ export function ReceiveMaterialDialog({
 					sx={{ mb: 1.5 }}
 				>
 					<Typography sx={{ fontWeight: 700, fontSize: 13.5 }}>
-						Out-Product Quality &amp; Shortage Follow-Up
+						Split Batch Qty &amp; Damage Inspection
 					</Typography>
-					{unaccountedGap > 0 && (
-						<Chip
-							size="small"
-							color="warning"
-							variant="outlined"
-							clickable
-							onClick={() => setMissingQty(String(Number((mis + unaccountedGap).toFixed(4))))}
-							label={`Unaccounted: ${fmtQty(unaccountedGap)} — Click to mark as Missing`}
-							sx={{ fontWeight: 700 }}
-						/>
-					)}
+					<Chip
+						size="small"
+						color={remainingAfterSplit > 0 ? 'info' : 'success'}
+						variant="outlined"
+						label={
+							remainingAfterSplit > 0
+								? `Balance after this split: ${fmtQty(remainingAfterSplit)} ${assignment.uom_code}`
+								: 'Completes full order qty'
+						}
+						sx={{ fontWeight: 700 }}
+					/>
 				</Stack>
 
 				<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 					<TextField
 						size="small"
-						label="Good Output Qty (Stock & Paid) *"
+						label={`Split #${nextSplitNum} Good Qty *`}
+						placeholder={`Enter received qty (max ${fmtQty(pendingNum)})`}
 						type="number"
 						error={exceedsPending}
 						value={goodQty}
 						onChange={(e) => setGoodQty(e.target.value)}
-						helperText="Added to warehouse stock & billed"
+						helperText="Enter only this split batch qty (added to stock & billed)"
 						slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
 					/>
 					<TextField
@@ -2122,7 +2161,7 @@ export function ReceiveMaterialDialog({
 						error={exceedsPending}
 						value={damagedQty}
 						onChange={(e) => setDamagedQty(e.target.value)}
-						helperText="Defective pieces returned"
+						helperText="Defective pieces in this split"
 						slotProps={{ htmlInput: { min: 0, step: '0.0001' } }}
 					/>
 					<TextField
@@ -2171,13 +2210,110 @@ export function ReceiveMaterialDialog({
 						/>
 						<TextField
 							size="small"
-							label="Damaged / Missing Reason"
+							label="Short Reason / Tag"
 							placeholder="e.g. Shade mismatch, broken slider..."
 							value={damageNotes}
 							onChange={(e) => setDamageNotes(e.target.value)}
 						/>
 					</div>
 				)}
+
+				{/* Damage Report & Photo Upload */}
+				<Box
+					sx={{
+						mt: 2,
+						pt: 1.5,
+						borderTop: '1px dashed',
+						borderColor: 'divider'
+					}}
+				>
+					<Typography
+						variant="caption"
+						color="text.secondary"
+						sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, display: 'block', mb: 1 }}
+					>
+						Damage Report &amp; Photo Upload
+					</Typography>
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<TextField
+							size="small"
+							multiline
+							minRows={2}
+							label="Damage Report (optional)"
+							placeholder="Write detailed damage inspection report (defect type, batch, action taken)..."
+							value={damageReport}
+							onChange={(e) => setDamageReport(e.target.value)}
+							fullWidth
+						/>
+						<Box
+							sx={{
+								p: 1.25,
+								borderRadius: 2,
+								border: '1px dashed',
+								borderColor: damagePhoto ? 'warning.main' : 'divider',
+								display: 'flex',
+								alignItems: 'center',
+								justifyContent: 'space-between',
+								gap: 1.5
+							}}
+						>
+							<Box sx={{ minWidth: 0 }}>
+								<Button
+									component="label"
+									size="small"
+									variant="outlined"
+									color="warning"
+									startIcon={<FuseSvgIcon size={15}>lucide:camera</FuseSvgIcon>}
+									sx={{ textTransform: 'none', fontWeight: 600 }}
+								>
+									{damagePhoto ? 'Change Damage Photo' : 'Upload Damage Photo'}
+									<input
+										type="file"
+										hidden
+										accept="image/*"
+										onChange={(e) => handleDamagePhotoChange(e.target.files?.[0] ?? null)}
+									/>
+								</Button>
+								<Typography
+									variant="caption"
+									color="text.secondary"
+									sx={{ display: 'block', mt: 0.5 }}
+									noWrap
+								>
+									{damagePhoto ? damagePhoto.name : 'Attach photo proof of damaged pieces (JPG / PNG)'}
+								</Typography>
+							</Box>
+							{damagePhotoPreview && (
+								<Stack
+									direction="row"
+									spacing={0.5}
+									alignItems="center"
+								>
+									<Box
+										component="img"
+										src={damagePhotoPreview}
+										alt="Damage preview"
+										sx={{
+											width: 52,
+											height: 52,
+											objectFit: 'cover',
+											borderRadius: 1.5,
+											border: '1px solid',
+											borderColor: 'divider'
+										}}
+									/>
+									<IconButton
+										size="small"
+										color="error"
+										onClick={() => handleDamagePhotoChange(null)}
+									>
+										<FuseSvgIcon size={14}>lucide:x</FuseSvgIcon>
+									</IconButton>
+								</Stack>
+							)}
+						</Box>
+					</div>
+				</Box>
 			</Paper>
 
 			{/* Live Price & Payment Calculation Box */}

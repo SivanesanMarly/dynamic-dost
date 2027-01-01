@@ -77,6 +77,8 @@ export interface CreateReceiptPayload {
 	damage_deduction_rate?: string | number;
 	missing_deduction_rate?: string | number;
 	damage_notes?: string;
+	damage_report?: string;
+	damage_photo?: File | null;
 	waste_qty?: string | number;
 	rejected_qty?: string | number;
 	rolls_used?: string | number;
@@ -207,7 +209,22 @@ export const jobworkOperationsApi = {
 		jobworkOperationsApi.action<JobWorkAssignment>('assignments', id, 'cancel', { reason }),
 
 	createIssue: (data: CreateIssuePayload) => jobworkOperationsApi.create<JobWorkIssue>('issues', data),
-	createReceipt: (data: CreateReceiptPayload) => jobworkOperationsApi.create<JobWorkReceipt>('receipts', data),
+	createReceipt: (data: CreateReceiptPayload): Promise<JobWorkReceipt> => {
+		if (data.damage_photo instanceof File) {
+			const fd = new FormData();
+			Object.entries(data).forEach(([k, v]) => {
+				if (v === undefined || v === null) return;
+				if (v instanceof File) {
+					fd.append(k, v);
+				} else {
+					fd.append(k, String(v));
+				}
+			});
+			return api.post(url('receipts'), { body: fd }).json();
+		}
+		const { damage_photo: _unused, ...jsonPayload } = data;
+		return jobworkOperationsApi.create<JobWorkReceipt>('receipts', jsonPayload);
+	},
 	generateSheet: (data: GenerateJobSheetPayload) => jobworkOperationsApi.create<JobWorkJobSheet>('sheets', data),
 
 	waiveShortage: (id: number, reason: string) =>
