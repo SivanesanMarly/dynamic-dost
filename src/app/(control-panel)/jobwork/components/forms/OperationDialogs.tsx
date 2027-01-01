@@ -83,11 +83,13 @@ export function AssignWorkerDialog({
 	open,
 	stage,
 	order,
+	initialQty,
 	onClose
 }: {
 	open: boolean;
 	stage: JobWorkStage | null;
 	order: JobWorkOrder | null;
+	initialQty?: number | null;
 	onClose: () => void;
 }) {
 	const {
@@ -128,7 +130,13 @@ export function AssignWorkerDialog({
 
 	const planned = Number(stage?.planned_qty ?? order?.qty_for_job_work ?? 0);
 	const alreadyAssigned = Number(stage?.assigned_total ?? 0);
-	const remaining = Math.max(0, planned - alreadyAssigned);
+	const plannedRemaining = Math.max(0, planned - alreadyAssigned);
+	const readyFromPrev =
+		stage?.prev_stage_name && stage?.ready_to_start_qty !== undefined
+			? Math.max(Number(stage.ready_to_start_qty), initialQty ?? 0)
+			: null;
+	const remaining =
+		readyFromPrev !== null ? Math.max(0, Math.min(plannedRemaining, readyFromPrev)) : plannedRemaining;
 
 	const [workerId, setWorkerId] = useState<number | null>(null);
 	const [typeId, setTypeId] = useState<number | null>(null);
@@ -144,7 +152,8 @@ export function AssignWorkerDialog({
 		if (open && stage) {
 			setWorkerId(null);
 			setTypeId(eligibleTypes.length === 1 ? (eligibleTypes[0].id ?? null) : null);
-			setQty(remaining > 0 ? String(remaining) : '');
+			const defaultQty = initialQty && initialQty > 0 ? Math.min(plannedRemaining, initialQty) : remaining;
+			setQty(defaultQty > 0 ? String(defaultQty) : '');
 			setRate('');
 			setRateSource('');
 			setAssignedDate(todayStr());
@@ -154,7 +163,7 @@ export function AssignWorkerDialog({
 			refetchTypes();
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [open, stageId]);
+	}, [open, stageId, initialQty]);
 
 	// Auto-select work type if there is exactly 1 matching type and user hasn't picked one yet
 	useEffect(() => {
@@ -226,7 +235,16 @@ export function AssignWorkerDialog({
 		>
 			<Alert severity="info">
 				Planned: <b>{fmtQty(planned)} {stage.uom_code ?? order?.uom_code ?? ''}</b> · Already assigned:{' '}
-				<b>{fmtQty(alreadyAssigned)}</b> · Remaining: <b>{fmtQty(remaining)}</b>
+				<b>{fmtQty(alreadyAssigned)}</b> ·{' '}
+				{readyFromPrev !== null ? (
+					<>
+						Ready from {stage.prev_stage_name}: <b>{fmtQty(remaining)}</b>
+					</>
+				) : (
+					<>
+						Remaining: <b>{fmtQty(remaining)}</b>
+					</>
+				)}
 			</Alert>
 
 			{remaining <= 0 && (
@@ -1783,10 +1801,14 @@ export function IssueMaterialDialog({
 export function ReceiveMaterialDialog({
 	open,
 	assignment,
+	nextStage,
+	onProceedNextStage,
 	onClose
 }: {
 	open: boolean;
 	assignment: JobWorkAssignment | null;
+	nextStage?: { id: number; category_name: string } | null;
+	onProceedNextStage?: (nextStageId: number, goodQty: number) => void;
 	onClose: () => void;
 }) {
 	const assignmentMode =
@@ -1836,6 +1858,7 @@ export function ReceiveMaterialDialog({
 	const [rollsUsed, setRollsUsed] = useState('0');
 	const [pullersUsed, setPullersUsed] = useState('0');
 	const [remarks, setRemarks] = useState('');
+	const [proceedNext, setProceedNext] = useState(true);
 
 	const assignmentId = assignment?.id ?? null;
 
@@ -1875,6 +1898,7 @@ export function ReceiveMaterialDialog({
 			setRollsUsed('0');
 			setPullersUsed('0');
 			setRemarks('');
+			setProceedNext(Boolean(nextStage));
 			refetchWarehouses();
 			refetchProducts();
 			refetchUoms();
@@ -1913,6 +1937,7 @@ export function ReceiveMaterialDialog({
 
 	const canReceive = assignment.can_receive_output !== false;
 	const canSubmit = Boolean(canReceive && warehouseId && productId && uomId && totalOut > 0 && !exceedsPending);
+	const willProceedNext = Boolean(proceedNext && nextStage && g > 0 && onProceedNextStage);
 
 	const submit = async () => {
 		if (!canSubmit || !warehouseId || !productId || !uomId) return;
@@ -1938,12 +1963,17 @@ export function ReceiveMaterialDialog({
 				remarks
 			});
 			enqueueSnackbar(
-				remainingAfterSplit > 0
-					? `Split Receive DC #${nextSplitNum} posted (${fmtQty(remainingAfterSplit)} ${assignment.uom_code} remaining for next split)`
-					: `Final Split Receive DC #${nextSplitNum} posted — full order received!`,
+				willProceedNext && nextStage
+					? `Split #${nextSplitNum} (${fmtQty(g)} ${assignment.uom_code}) received — proceeding immediately to ${nextStage.category_name}!`
+					: remainingAfterSplit > 0
+						? `Split Receive DC #${nextSplitNum} posted (${fmtQty(remainingAfterSplit)} ${assignment.uom_code} remaining for next split)`
+						: `Final Split Receive DC #${nextSplitNum} posted — full order received!`,
 				{ variant: 'success' }
 			);
 			onClose();
+			if (willProceedNext && nextStage && onProceedNextStage) {
+				onProceedNextStage(nextStage.id, g);
+			}
 		} catch (e) {
 			await fail(e);
 		}
@@ -1953,7 +1983,11 @@ export function ReceiveMaterialDialog({
 		<FormDialog
 			open={open}
 			title={`Split Receive DC #${nextSplitNum} — ${assignment.worker_name}`}
-			submitLabel={`Post Split Receipt #${nextSplitNum}`}
+			submitLabel={
+				willProceedNext && nextStage
+					? `Post Split #${nextSplitNum} & Proceed to ${nextStage.category_name}`
+					: `Post Split Receipt #${nextSplitNum}`
+			}
 			saving={create.isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
@@ -2350,6 +2384,50 @@ export function ReceiveMaterialDialog({
 					</Typography>
 				</Stack>
 			</Paper>
+
+			{nextStage && (
+				<Paper
+					variant="outlined"
+					sx={{
+						p: 1.5,
+						borderRadius: 2.5,
+						borderColor: proceedNext ? 'success.main' : 'divider',
+						bgcolor: proceedNext ? 'rgba(34, 197, 94, 0.08)' : 'transparent'
+					}}
+				>
+					<FormControlLabel
+						control={
+							<Checkbox
+								size="small"
+								color="success"
+								checked={proceedNext}
+								onChange={(e) => setProceedNext(e.target.checked)}
+							/>
+						}
+						label={
+							<Box>
+								<Typography
+									variant="body2"
+									sx={{ fontWeight: 700, color: proceedNext ? 'success.dark' : 'text.primary' }}
+								>
+									Immediately proceed{' '}
+									{g > 0 ? `${fmtQty(g)} ${assignment.uom_code}` : 'received qty'} to next process (
+									{nextStage.category_name})
+								</Typography>
+								<Typography
+									variant="caption"
+									color="text.secondary"
+									sx={{ display: 'block' }}
+								>
+									After posting this split receipt, automatically start {nextStage.category_name} for
+									this batch without waiting for the remaining quantity.
+								</Typography>
+							</Box>
+						}
+						sx={{ alignItems: 'flex-start', m: 0 }}
+					/>
+				</Paper>
+			)}
 
 			<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
 				<TextField
