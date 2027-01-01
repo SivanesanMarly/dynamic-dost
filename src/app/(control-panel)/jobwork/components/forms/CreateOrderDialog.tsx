@@ -364,32 +364,25 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 				}}
 			/>
 
-			<div className={jobWorkMode === 'internal' ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : ''}>
-				<Autocomplete
-					options={warehouses}
-					loading={warehousesLoading}
-					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-					getOptionLabel={(o) =>
-						`${o.code} · ${o.name} [${o.warehouse_type === 'internal' ? 'Internal' : o.warehouse_type === 'external' ? 'External' : 'General'}]`
-					}
-					isOptionEqualToValue={(a, b) => a.id === b.id}
-					value={warehouses.find((w) => w.id === warehouseId) ?? null}
-					onChange={(_, v) => setWarehouseId(v?.id ?? null)}
-					renderInput={(p) => (
-						<TextField
-							{...p}
-							size="small"
-							label={
-								jobWorkMode === 'internal'
-									? 'Internal Warehouse (Auto-matched)'
-									: 'External Warehouse (Auto-matched)'
-							}
-							placeholder={`Choose ${jobWorkMode} warehouse...`}
-							helperText={`Automatically switches to ${jobWorkMode === 'internal' ? 'Internal' : 'External'} warehouses`}
-						/>
-					)}
-				/>
-				{jobWorkMode === 'internal' && (
+			{jobWorkMode === 'internal' && (
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<Autocomplete
+						options={warehouses}
+						loading={warehousesLoading}
+						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+						getOptionLabel={(o) => `${o.code} · ${o.name}`}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						value={warehouses.find((w) => w.id === warehouseId) ?? null}
+						onChange={(_, v) => setWarehouseId(v?.id ?? null)}
+						renderInput={(p) => (
+							<TextField
+								{...p}
+								size="small"
+								label="Warehouse (In-House)"
+								placeholder="Choose warehouse..."
+							/>
+						)}
+					/>
 					<Autocomplete
 						options={departments}
 						loading={departmentsLoading}
@@ -407,8 +400,8 @@ function CreateOrderDialog({ open, defaultMode = 'external', salesOrder, line, o
 							/>
 						)}
 					/>
-				)}
-			</div>
+				</div>
+			)}
 
 			<Alert
 				severity="info"

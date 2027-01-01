@@ -144,17 +144,11 @@ function JobWorkOrdersView() {
 							/>
 						)}
 						<JobWorkModeChip mode={r.job_work_mode} />
-						{r.warehouse_code && (
+						{r.job_work_mode === 'internal' && r.warehouse_code && (
 							<Chip
 								size="small"
 								variant="outlined"
-								color={
-									r.warehouse_type === 'internal'
-										? 'info'
-										: r.warehouse_type === 'external'
-											? 'warning'
-											: 'default'
-								}
+								color="info"
 								label={r.warehouse_code}
 								sx={{ height: 20, fontSize: 10.5, fontWeight: 700 }}
 							/>

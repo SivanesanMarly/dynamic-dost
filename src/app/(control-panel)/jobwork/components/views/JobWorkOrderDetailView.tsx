@@ -602,23 +602,13 @@ function JobWorkOrderDetailView() {
 				<Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 2, flexWrap: 'wrap' }}>
 					<OrderStatusChip status={order.status} />
 					<JobWorkModeChip mode={order.job_work_mode} />
-					{order.warehouse_name && (
+					{order.job_work_mode === 'internal' && order.warehouse_name && (
 						<Chip
 							size="small"
-							color={
-								order.warehouse_type === 'internal'
-									? 'info'
-									: order.warehouse_type === 'external'
-										? 'warning'
-										: 'default'
-							}
+							color="info"
 							variant="outlined"
 							icon={<FuseSvgIcon size={13}>lucide:warehouse</FuseSvgIcon>}
-							label={
-								order.job_work_mode === 'external'
-									? `Workshop: ${order.warehouse_name}${order.warehouse_code ? ` (${order.warehouse_code})` : ''}${order.warehouse_phone ? ` · ${order.warehouse_phone}` : ''}`
-									: `Warehouse: ${order.warehouse_name}${order.warehouse_code ? ` (${order.warehouse_code})` : ''}`
-							}
+							label={`Warehouse: ${order.warehouse_name}${order.warehouse_code ? ` (${order.warehouse_code})` : ''}`}
 							sx={{ fontWeight: 600 }}
 						/>
 					)}
@@ -809,7 +799,7 @@ function JobWorkOrderDetailView() {
 									</FuseSvgIcon>
 									<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
 										{order.job_work_mode === 'external'
-											? 'External Warehouse (Job Worker) Details'
+											? 'Job Worker Details'
 											: 'Internal Warehouse & Production Unit Details'}
 									</Typography>
 									<JobWorkModeChip mode={order.job_work_mode} />
@@ -851,129 +841,112 @@ function JobWorkOrderDetailView() {
 								</Stack>
 							</Stack>
 
-							<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-								{/* Warehouse Card — Name, Address & Phone Number */}
-								<Paper
-									variant="outlined"
-									sx={{
-										p: 1.5,
-										borderRadius: 2,
-										bgcolor: (t) =>
-											t.palette.mode === 'dark' ? 'rgba(245,158,11,0.06)' : 'rgba(245,158,11,0.04)',
-										borderColor: 'warning.light'
-									}}
-								>
-									<Stack
-										direction="row"
-										justifyContent="space-between"
-										alignItems="center"
-										spacing={1}
+							<div className={order.job_work_mode === 'internal' ? 'grid grid-cols-1 gap-3 md:grid-cols-2' : 'grid grid-cols-1 gap-3'}>
+								{/* Internal Warehouse Card — shown ONLY for Internal Job Work */}
+								{order.job_work_mode === 'internal' && (
+									<Paper
+										variant="outlined"
+										sx={{
+											p: 1.5,
+											borderRadius: 2,
+											bgcolor: (t) =>
+												t.palette.mode === 'dark' ? 'rgba(59,130,246,0.06)' : 'rgba(59,130,246,0.04)',
+											borderColor: 'info.light'
+										}}
 									>
-										<Typography
-											variant="caption"
-											color="text.secondary"
-											sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}
+										<Stack
+											direction="row"
+											justifyContent="space-between"
+											alignItems="center"
+											spacing={1}
 										>
-											{order.job_work_mode === 'external'
-												? 'External Job Work Workshop / Warehouse'
-												: 'Internal Warehouse / Department'}
-										</Typography>
-										{order.warehouse && (isAdmin || perms.editOrder) && (
-											<Button
-												size="small"
-												variant="text"
-												onClick={openWhEdit}
-												startIcon={<FuseSvgIcon size={12}>lucide:pencil</FuseSvgIcon>}
-												sx={{ textTransform: 'none', py: 0, minHeight: 0, fontSize: 11.5 }}
+											<Typography
+												variant="caption"
+												color="text.secondary"
+												sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}
 											>
-												{order.job_work_mode === 'external'
-													? 'Edit Workshop Info'
-													: 'Edit Warehouse Info'}
-											</Button>
-										)}
-									</Stack>
-									<Stack
-										spacing={0.5}
-										sx={{ mt: 0.6 }}
-									>
-										<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
-											{order.job_work_mode === 'external' ? 'Workshop Name:' : 'Warehouse Name:'}{' '}
-											{order.warehouse_name || 'Not selected yet'}
-										</Typography>
-										{order.warehouse_code && (
+												Internal Warehouse / Department
+											</Typography>
+											{order.warehouse && (isAdmin || perms.editOrder) && (
+												<Button
+													size="small"
+													variant="text"
+													onClick={openWhEdit}
+													startIcon={<FuseSvgIcon size={12}>lucide:pencil</FuseSvgIcon>}
+													sx={{ textTransform: 'none', py: 0, minHeight: 0, fontSize: 11.5 }}
+												>
+													Edit Warehouse Info
+												</Button>
+											)}
+										</Stack>
+										<Stack
+											spacing={0.5}
+											sx={{ mt: 0.6 }}
+										>
+											<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
+												Warehouse Name: {order.warehouse_name || 'Not selected yet'}
+											</Typography>
+											{order.warehouse_code && (
+												<Typography
+													variant="body2"
+													sx={{ fontSize: 13 }}
+												>
+													<b>Warehouse ID:</b> {order.warehouse_code}
+												</Typography>
+											)}
 											<Typography
 												variant="body2"
 												sx={{ fontSize: 13 }}
 											>
-												<b>
-													{order.job_work_mode === 'external'
-														? 'Workshop ID:'
-														: 'Warehouse ID:'}
-												</b>{' '}
-												{order.warehouse_code}
+												<b>Contact Number:</b>{' '}
+												{order.warehouse_phone || (
+													<Typography
+														component="span"
+														variant="caption"
+														color="text.secondary"
+													>
+														Not set
+													</Typography>
+												)}
+												{order.warehouse_contact_person ? ` (${order.warehouse_contact_person})` : ''}
 											</Typography>
-										)}
-										<Typography
-											variant="body2"
-											sx={{ fontSize: 13 }}
-										>
-											<b>Contact Number:</b>{' '}
-											{order.warehouse_phone || (
-												<Typography
-													component="span"
-													variant="caption"
-													color="text.secondary"
-												>
-													Not set
-												</Typography>
-											)}
-											{order.warehouse_contact_person ? ` (${order.warehouse_contact_person})` : ''}
-										</Typography>
-										<Typography
-											variant="body2"
-											sx={{ fontSize: 13 }}
-										>
-											<b>Address:</b>{' '}
-											{order.warehouse_address || order.warehouse_location || (
-												<Typography
-													component="span"
-													variant="caption"
-													color="text.secondary"
-												>
-													Not set
-												</Typography>
-											)}
-										</Typography>
-									</Stack>
-									<Stack
-										direction="row"
-										spacing={1}
-										flexWrap="wrap"
-										useFlexGap
-										sx={{ mt: 0.75 }}
-									>
-										{order.warehouse_type_display && (
-											<Chip
-												size="small"
-												color={order.warehouse_type === 'external' ? 'warning' : 'info'}
-												variant="outlined"
-												label={order.warehouse_type_display}
-												sx={{ height: 20, fontSize: 11 }}
-											/>
-										)}
+											<Typography
+												variant="body2"
+												sx={{ fontSize: 13 }}
+											>
+												<b>Address:</b>{' '}
+												{order.warehouse_address || order.warehouse_location || (
+													<Typography
+														component="span"
+														variant="caption"
+														color="text.secondary"
+													>
+														Not set
+													</Typography>
+												)}
+											</Typography>
+										</Stack>
 										{order.department_name && (
-											<Chip
-												size="small"
-												color="success"
-												variant="outlined"
-												label={`Dept: ${order.department_name}`}
-												sx={{ height: 20, fontSize: 11 }}
-											/>
+											<Stack
+												direction="row"
+												spacing={1}
+												flexWrap="wrap"
+												useFlexGap
+												sx={{ mt: 0.75 }}
+											>
+												<Chip
+													size="small"
+													color="success"
+													variant="outlined"
+													label={`Dept: ${order.department_name}`}
+													sx={{ height: 20, fontSize: 11 }}
+												/>
+											</Stack>
 										)}
-									</Stack>
-								</Paper>
+									</Paper>
+								)}
 
-								{/* External Job Worker(s) Card */}
+								{/* Job Worker(s) Card */}
 								<Paper
 									variant="outlined"
 									sx={{ p: 1.5, borderRadius: 2 }}
@@ -983,7 +956,9 @@ function JobWorkOrderDetailView() {
 										color="text.secondary"
 										sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}
 									>
-										Assigned External Warehouse (Job Worker) ({assignedWorkers.length})
+										{order.job_work_mode === 'external'
+											? `Assigned Job Worker (${assignedWorkers.length})`
+											: `Assigned Operator (${assignedWorkers.length})`}
 									</Typography>
 									{assignedWorkers.length === 0 ? (
 										<Typography
@@ -991,8 +966,9 @@ function JobWorkOrderDetailView() {
 											color="text.secondary"
 											sx={{ mt: 0.5, fontSize: 13 }}
 										>
-											No external warehouse (job worker) assigned yet. Assign one on the active stage
-											below to set rate &amp; dispatch raw materials.
+											{order.job_work_mode === 'external'
+												? 'Ready to dispatch raw materials from your warehouse. Click Issue Material DC below to begin.'
+												: 'No operator assigned yet. Assign an operator on the active stage below.'}
 										</Typography>
 									) : (
 										<Stack
@@ -1117,8 +1093,8 @@ function JobWorkOrderDetailView() {
 					} else if (activeStage && activeAssigns.length === 0) {
 						if (isExt) {
 							stepNum = 2;
-							headline = `Next Step: Issue Raw Materials (Outward DC) to ${order.warehouse_name || 'External Workshop'}`;
-							detail = `Dispatch raw materials from your in-house warehouse for "${activeStage.category_name}". Inventory deduction can be deferred until return reconciliation.`;
+							headline = `Next Step: Issue Raw Materials (Outward DC) to Job Worker`;
+							detail = `Dispatch raw materials from your warehouse for "${activeStage.category_name}". Inventory deduction can be deferred until return reconciliation.`;
 							actionEl = perms.editOrder ? (
 								<Stack
 									direction="row"

@@ -216,8 +216,8 @@ export function AssignWorkerDialog({
 	return (
 		<FormDialog
 			open={open}
-			title={`Assign External Warehouse (Job Worker) — ${stage.category_name}`}
-			submitLabel="Assign External Warehouse"
+			title={`Assign Job Worker — ${stage.category_name}`}
+			submitLabel="Assign Job Worker"
 			saving={create.isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
@@ -293,7 +293,7 @@ export function AssignWorkerDialog({
 				renderInput={(p) => (
 					<TextField
 						{...p}
-						label="External Warehouse (Job Worker) *"
+						label="Job Worker *"
 						placeholder="Search or pick an external warehouse (job worker)..."
 					/>
 				)}
@@ -553,8 +553,8 @@ export function QuickAssignWorkerDialog({
 	return (
 		<FormDialog
 			open={open}
-			title="Assign External Warehouse (Job Worker)"
-			submitLabel="Assign External Warehouse"
+			title="Assign Job Worker"
+			submitLabel="Assign Job Worker"
 			saving={create.isPending}
 			submitDisabled={!canSubmit}
 			onClose={onClose}
@@ -613,7 +613,7 @@ export function QuickAssignWorkerDialog({
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label="2. External Warehouse (Job Worker) *"
+								label="2. Job Worker *"
 								placeholder="Pick an external warehouse (job worker)..."
 							/>
 						)}
@@ -2017,7 +2017,7 @@ export function ReceiveMaterialDialog({
 								assignmentMode === 'internal'
 									? 'Receiving Internal Warehouse *'
 									: assignmentMode === 'external'
-										? 'Receiving External Warehouse *'
+										? 'Receiving Warehouse *'
 										: 'Receiving Warehouse *'
 							}
 							placeholder="Choose warehouse..."
@@ -2594,7 +2594,7 @@ export function CreateBillDialog({ open, onClose }: { open: boolean; onClose: ()
 						renderInput={(p) => (
 							<TextField
 								{...p}
-								label="Select External Warehouse (Job Worker) (with unbilled receipts) *"
+								label="Select Job Worker (with unbilled receipts) *"
 								placeholder="Pick a job worker to bill..."
 							/>
 						)}

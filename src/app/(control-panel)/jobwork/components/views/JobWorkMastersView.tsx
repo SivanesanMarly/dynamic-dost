@@ -90,7 +90,7 @@ function WorkersTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }
 	const columns: MasterColumn<JobWorker>[] = [
 		{ header: 'Code', render: (r) => r.worker_code, width: 110 },
 		{
-			header: 'External Warehouse (Job Worker)',
+			header: 'Job Worker',
 			render: (r) => (
 				<Two
 					main={r.name}
@@ -136,11 +136,11 @@ function WorkersTab({ can, dateRange }: { can: Perm; dateRange: DateRangeValue }
 				columns={columns}
 				isLoading={isLoading}
 				errorMessage={errorMessage}
-				searchPlaceholder="Search external warehouse, contact number, city, GST…"
+				searchPlaceholder="Search job worker, contact number, city, GST…"
 				searchText={(r) =>
 					`${r.worker_code} ${r.name} ${r.contact_person} ${r.phone} ${r.city} ${r.gst_number}`
 				}
-				addLabel="Add External Warehouse (Job Worker)"
+				addLabel="Add Job Worker"
 				canCreate={can.create}
 				canEdit={can.edit}
 				canDelete={can.delete}

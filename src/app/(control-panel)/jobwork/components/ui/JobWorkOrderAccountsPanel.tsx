@@ -455,51 +455,68 @@ export function JobWorkOrderAccountsPanel({
 				</Stack>
 			</Stack>
 
-			{/* Default External Warehouse (Job Worker) Details Box */}
-			<Paper
-				variant="outlined"
-				sx={{
-					p: 1.5,
-					mb: 2,
-					borderRadius: 2,
-					bgcolor: (t) =>
-						t.palette.mode === 'dark' ? 'rgba(245,158,11,0.06)' : 'rgba(245,158,11,0.04)',
-					borderColor: 'warning.light'
-				}}
-			>
-				<Stack
-					direction={{ xs: 'column', sm: 'row' }}
-					spacing={2}
-					justifyContent="space-between"
-					alignItems={{ xs: 'flex-start', sm: 'center' }}
-					flexWrap="wrap"
-				>
-					<Box>
-						<Typography
-							variant="caption"
-							color="text.secondary"
-							sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, display: 'block' }}
+			{/* Default Job Worker Details Box */}
+			{(() => {
+				const primaryWorker = order.assigned_workers_detail?.[0] ?? null;
+				return (
+					<Paper
+						variant="outlined"
+						sx={{
+							p: 1.5,
+							mb: 2,
+							borderRadius: 2,
+							bgcolor: (t) =>
+								t.palette.mode === 'dark' ? 'rgba(245,158,11,0.06)' : 'rgba(245,158,11,0.04)',
+							borderColor: 'warning.light'
+						}}
+					>
+						<Stack
+							direction={{ xs: 'column', sm: 'row' }}
+							spacing={2}
+							justifyContent="space-between"
+							alignItems={{ xs: 'flex-start', sm: 'center' }}
+							flexWrap="wrap"
 						>
-							External Warehouse (Job Worker)
-						</Typography>
-						<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
-							Workshop Name: {order.warehouse_name || 'Not selected'}
-							{order.warehouse_code ? ` · Workshop ID: ${order.warehouse_code}` : ''}
-						</Typography>
-						<Typography
-							variant="caption"
-							color="text.secondary"
-							sx={{ display: 'block' }}
-						>
-							Contact Number: {order.warehouse_phone || 'Not set'}
-							{order.warehouse_contact_person ? ` (${order.warehouse_contact_person})` : ''}
-							{order.warehouse_address || order.warehouse_location
-								? ` · Address: ${order.warehouse_address || order.warehouse_location}`
-								: ''}
-						</Typography>
-					</Box>
-				</Stack>
-			</Paper>
+							<Box>
+								<Typography
+									variant="caption"
+									color="text.secondary"
+									sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, display: 'block' }}
+								>
+									Job Worker Details
+								</Typography>
+								{primaryWorker ? (
+									<>
+										<Typography sx={{ fontWeight: 700, fontSize: 14 }}>
+											{primaryWorker.name}
+											{primaryWorker.worker_code ? ` (${primaryWorker.worker_code})` : ''}
+										</Typography>
+										<Typography
+											variant="caption"
+											color="text.secondary"
+											sx={{ display: 'block' }}
+										>
+											Contact Number: {primaryWorker.phone || 'Not set'}
+											{primaryWorker.contact_person ? ` (${primaryWorker.contact_person})` : ''}
+											{primaryWorker.address || primaryWorker.city
+												? ` · Address: ${[primaryWorker.address, primaryWorker.city].filter(Boolean).join(', ')}`
+												: ''}
+										</Typography>
+									</>
+								) : (
+									<Typography
+										variant="body2"
+										color="text.secondary"
+									>
+										No job worker linked yet — details will appear automatically once work is
+										started or PO is raised.
+									</Typography>
+								)}
+							</Box>
+						</Stack>
+					</Paper>
+				);
+			})()}
 
 			{isLoading ? (
 				<Box sx={{ py: 3, textAlign: 'center' }}>
@@ -1321,7 +1338,7 @@ export function JobWorkOrderAccountsPanel({
 					<TextField
 						select
 						size="small"
-						label="External Warehouse (Job Worker) (optional)"
+						label="Job Worker (optional)"
 						value={payWorkerId}
 						onChange={(e) => setPayWorkerId(e.target.value ? Number(e.target.value) : '')}
 					>
@@ -1471,12 +1488,12 @@ export function JobWorkOrderAccountsPanel({
 					<TextField
 						select
 						size="small"
-						label="External Warehouse (Job Worker)"
+						label="Job Worker"
 						value={poWorkerId}
 						onChange={(e) => setPoWorkerId(e.target.value ? Number(e.target.value) : '')}
 					>
 						<MenuItem value="">
-							{order.warehouse_name ? `External Warehouse (${order.warehouse_name})` : 'Auto-detect'}
+							Auto-detect Job Worker
 						</MenuItem>
 						{workers.map((w) => (
 							<MenuItem
@@ -1560,12 +1577,12 @@ export function JobWorkOrderAccountsPanel({
 					<TextField
 						select
 						size="small"
-						label="External Warehouse (Job Worker)"
+						label="Job Worker"
 						value={dpWorkerId}
 						onChange={(e) => setDpWorkerId(e.target.value ? Number(e.target.value) : '')}
 					>
 						<MenuItem value="">
-							{order.warehouse_name ? `External Warehouse (${order.warehouse_name})` : 'Auto-detect'}
+							Auto-detect Job Worker
 						</MenuItem>
 						{workers.map((w) => (
 							<MenuItem

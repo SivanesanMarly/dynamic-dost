@@ -98,15 +98,7 @@ export default function WarehousesView() {
 				</Typography>
 			)
 		},
-		{ accessorKey: 'name', header: 'Workshop / Warehouse Name', size: 220 },
-		{
-			accessorKey: 'warehouse_type', header: 'Type', size: 120,
-			Cell: ({ cell }) => {
-				const t = (cell.getValue<WarehouseType>() || 'both') as WarehouseType;
-				const meta = WAREHOUSE_TYPE_META[t] ?? WAREHOUSE_TYPE_META.both;
-				return <Chip label={meta.label} color={meta.color} size="small" sx={{ fontWeight: 700 }} />;
-			}
-		},
+		{ accessorKey: 'name', header: 'Warehouse Name', size: 240 },
 		{
 			accessorKey: 'phone', header: 'Contact Number', size: 145,
 			Cell: ({ row }) => (
@@ -168,12 +160,10 @@ export default function WarehousesView() {
 	return (
 		<InventoryShell
 			icon="lucide:warehouse"
-			title="Warehouses (Internal & External)"
-			subtitle="Manage Internal in-house factory stores, External job-work dispatch hubs, and shared warehouses"
+			title="Warehouses"
+			subtitle="Manage your company warehouses and storage locations"
 			kpis={[
 				{ label: 'Total Warehouses', value: data?.count ?? 0 },
-				{ label: 'Internal', value: results.filter(w => w.warehouse_type === 'internal').length },
-				{ label: 'External', value: results.filter(w => w.warehouse_type === 'external').length },
 				{ label: 'Active', value: results.filter(w => w.is_active).length }
 			]}
 			filters={
@@ -183,19 +173,6 @@ export default function WarehousesView() {
 						onChange={(v) => { setSearch(v); setPage(0); }}
 						placeholder="Search warehouse, phone, address…"
 					/>
-					<TextField
-						select
-						size="small"
-						label="Warehouse Type"
-						value={typeFilter}
-						onChange={(e) => { setTypeFilter(e.target.value); setPage(0); }}
-						sx={{ minWidth: 185 }}
-					>
-						<MenuItem value="">All Types</MenuItem>
-						<MenuItem value="internal">Internal Warehouses</MenuItem>
-						<MenuItem value="external">External Warehouses</MenuItem>
-						<MenuItem value="both">General (Both)</MenuItem>
-					</TextField>
 				</Stack>
 			}
 			actions={
@@ -225,7 +202,7 @@ export default function WarehousesView() {
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<TextField
-							label={form.warehouse_type === 'external' ? 'Workshop / External Warehouse Name *' : 'Warehouse Name *'}
+							label="Warehouse Name *"
 							value={form.name}
 							onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
 							error={!!errors.name}
@@ -240,18 +217,6 @@ export default function WarehousesView() {
 							helperText={errors.code}
 							fullWidth
 						/>
-						<TextField
-							select
-							label="Warehouse Type *"
-							value={form.warehouse_type}
-							onChange={(e) => setForm(f => ({ ...f, warehouse_type: e.target.value as WarehouseType }))}
-							helperText="Controls which Job Work mode (Internal or External) automatically selects this warehouse"
-							fullWidth
-						>
-							<MenuItem value="internal">Internal Warehouse (In-House Factory Store)</MenuItem>
-							<MenuItem value="external">External Workshop / Warehouse (Outward Job Work)</MenuItem>
-							<MenuItem value="both">General (Both Internal & External)</MenuItem>
-						</TextField>
 						<TextField
 							label="Contact Number"
 							value={form.phone}
