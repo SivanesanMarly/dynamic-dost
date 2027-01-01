@@ -175,7 +175,8 @@ export const useUnskipStage = () => {
 export const usePrepareExternalStage = () => {
 	const invalidate = useInvalidate();
 	return useMutation({
-		mutationFn: (stageId: number) => api.prepareExternalStage(stageId),
+		mutationFn: (arg: number | { stageId: number; qty?: number }) =>
+			typeof arg === 'number' ? api.prepareExternalStage(arg) : api.prepareExternalStage(arg.stageId, arg.qty),
 		onSuccess: invalidate
 	});
 };

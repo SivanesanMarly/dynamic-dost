@@ -122,6 +122,9 @@ export interface JobWorkStage {
 	completed_qty: Decimal | null;
 	assigned_total?: Decimal;
 	received_total?: Decimal;
+	available_from_prev_stage?: number;
+	ready_to_start_qty?: number;
+	prev_stage_name?: string | null;
 	has_job_sheet?: boolean;
 	assignments?: JobWorkAssignment[];
 	job_sheet?: JobWorkJobSheet | null;
@@ -529,6 +532,7 @@ export interface JobWorkIssue {
 export interface JobWorkReceipt {
 	id: number;
 	receipt_number: string;
+	split_number?: number;
 	assignment: number;
 	order_id: number;
 	order_number: string;
@@ -555,6 +559,9 @@ export interface JobWorkReceipt {
 	damage_deduction_rate?: Decimal;
 	missing_deduction_rate?: Decimal;
 	damage_notes?: string;
+	damage_report?: string;
+	damage_photo?: string | null;
+	damage_photo_url?: string | null;
 	yield_percent: number;
 	rolls_used: Decimal;
 	pullers_used: Decimal;

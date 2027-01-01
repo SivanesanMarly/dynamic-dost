@@ -143,9 +143,11 @@ function JobWorkOrderDetailView() {
 		setDialog(d);
 	};
 
-	const handleDirectExternalIssue = async (s: JobWorkStage) => {
+	const handleDirectExternalIssue = async (s: JobWorkStage, qty?: number) => {
 		try {
-			const updated = await prepareExternal.mutateAsync(s.id);
+			const updated = await prepareExternal.mutateAsync(
+				qty && qty > 0 ? { stageId: s.id, qty } : s.id
+			);
 			const updatedStage = updated.stages?.find((st) => st.id === s.id);
 			const assign =
 				updatedStage?.assignments?.find((a) => a.id === updated.assignment_id) ??
@@ -1323,7 +1325,7 @@ function JobWorkOrderDetailView() {
 						onReopen={() => openStage('reopen', s)}
 						onUnskip={() => doUnskip(s)}
 						onAssignWorker={() => openStage('assign', s)}
-						onDirectIssue={() => handleDirectExternalIssue(s)}
+						onDirectIssue={(qty) => handleDirectExternalIssue(s, qty)}
 						onOpenJobSheet={() => openStage('sheet', s)}
 						onIssueMaterial={(a) => setIssueTarget({ assignment: a, sheet: s.job_sheet })}
 						onReceiveMaterial={(a) => setReceiveTarget(a)}
