@@ -1214,7 +1214,36 @@ function JobWorkOrderDetailView() {
 						) : null;
 					}
 
-					if (!headline) return null;
+					const readyNextStage = order.stages.find(
+						(s) =>
+							(s.status === 'ready' || s.status === 'in_progress') &&
+							Boolean(s.prev_stage_name) &&
+							Number(s.ready_to_start_qty ?? 0) > 0
+					);
+					const proceedNextEl =
+						readyNextStage && perms.editOrder ? (
+							<Button
+								size="small"
+								variant="contained"
+								color="success"
+								disabled={isExt && prepareExternal.isPending}
+								onClick={() => {
+									const qty = Number(readyNextStage.ready_to_start_qty ?? 0);
+									if (isExt) {
+										handleDirectExternalIssue(readyNextStage, qty > 0 ? qty : undefined);
+									} else {
+										openStage('assign', readyNextStage);
+									}
+								}}
+								startIcon={<FuseSvgIcon size={15}>lucide:arrow-right-circle</FuseSvgIcon>}
+								sx={{ textTransform: 'none', whiteSpace: 'nowrap', fontWeight: 700 }}
+							>
+								Proceed {fmtQty(readyNextStage.ready_to_start_qty)} {readyNextStage.uom_code} to{' '}
+								{readyNextStage.category_name} →
+							</Button>
+						) : null;
+
+					if (!headline && !proceedNextEl) return null;
 
 					const flowSteps = isExt
 						? [
@@ -1302,8 +1331,28 @@ function JobWorkOrderDetailView() {
 									>
 										{detail}
 									</Typography>
+									{readyNextStage && (
+										<Typography
+											variant="caption"
+											color="success.dark"
+											sx={{ display: 'block', mt: 0.5, fontWeight: 700 }}
+										>
+											{fmtQty(readyNextStage.ready_to_start_qty)} {readyNextStage.uom_code}{' '}
+											received from {readyNextStage.prev_stage_name} is ready to proceed to{' '}
+											{readyNextStage.category_name} immediately!
+										</Typography>
+									)}
 								</Box>
-								{actionEl}
+								<Stack
+									direction="row"
+									spacing={1}
+									flexWrap="wrap"
+									useFlexGap
+									alignItems="center"
+								>
+									{proceedNextEl}
+									{actionEl}
+								</Stack>
 							</Stack>
 						</Paper>
 					);
@@ -1417,11 +1466,40 @@ function JobWorkOrderDetailView() {
 				jobSheet={issueTarget?.sheet ?? null}
 				onClose={() => setIssueTarget(null)}
 			/>
-			<ReceiveMaterialDialog
-				open={!!receiveTarget}
-				assignment={receiveTarget}
-				onClose={() => setReceiveTarget(null)}
-			/>
+			{(() => {
+				const currentReceiveStage = receiveTarget
+					? order.stages.find((s) => s.id === receiveTarget.stage)
+					: null;
+				const nextStageForReceive = currentReceiveStage
+					? order.stages.find(
+							(s) =>
+								s.sequence > currentReceiveStage.sequence &&
+								s.status !== 'skipped' &&
+								s.status !== 'completed'
+						)
+					: null;
+				return (
+					<ReceiveMaterialDialog
+						open={!!receiveTarget}
+						assignment={receiveTarget}
+						nextStage={
+							nextStageForReceive
+								? { id: nextStageForReceive.id, category_name: nextStageForReceive.category_name }
+								: null
+						}
+						onProceedNextStage={(nextStageId, goodQty) => {
+							const targetStage = order.stages.find((s) => s.id === nextStageId);
+							if (!targetStage) return;
+							if (order.job_work_mode === 'external') {
+								handleDirectExternalIssue(targetStage, goodQty > 0 ? goodQty : undefined);
+							} else {
+								openStage('assign', targetStage);
+							}
+						}}
+						onClose={() => setReceiveTarget(null)}
+					/>
+				);
+			})()}
 			<ReasonActionDialog
 				open={!!cancelAssignTarget}
 				title="Cancel worker assignment"
