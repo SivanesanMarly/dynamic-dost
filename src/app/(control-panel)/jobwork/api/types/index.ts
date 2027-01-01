@@ -122,6 +122,9 @@ export interface JobWorkStage {
 	completed_qty: Decimal | null;
 	assigned_total?: Decimal;
 	received_total?: Decimal;
+	available_from_prev_stage?: number;
+	ready_to_start_qty?: number;
+	prev_stage_name?: string | null;
 	has_job_sheet?: boolean;
 	assignments?: JobWorkAssignment[];
 	job_sheet?: JobWorkJobSheet | null;

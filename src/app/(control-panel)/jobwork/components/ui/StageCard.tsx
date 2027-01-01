@@ -33,7 +33,7 @@ type Props = {
 	onEdit: () => void;
 	onReopen: () => void;
 	onAssignWorker: () => void;
-	onDirectIssue?: () => void;
+	onDirectIssue?: (qty?: number) => void;
 	onOpenJobSheet: () => void;
 	onIssueMaterial: (assignment: JobWorkAssignment) => void;
 	onReceiveMaterial: (assignment: JobWorkAssignment) => void;
@@ -200,8 +200,19 @@ function StageCard({
 							variant="caption"
 							color="text.secondary"
 						>
-							Waiting for the earlier stage to be finished or skipped.
+							Waiting for {stage.prev_stage_name ? `"${stage.prev_stage_name}"` : 'the earlier stage'} to
+							receive a split batch or finish.
 						</Typography>
+					)}
+					{active && stage.prev_stage_name && Number(stage.ready_to_start_qty ?? 0) > 0 && (
+						<Chip
+							size="small"
+							color="success"
+							variant="outlined"
+							icon={<FuseSvgIcon size={12}>lucide:arrow-right-circle</FuseSvgIcon>}
+							label={`${fmtQty(stage.ready_to_start_qty)} ${stage.uom_code} ready from ${stage.prev_stage_name}`}
+							sx={{ mt: 0.75, height: 22, fontSize: 11, fontWeight: 700 }}
+						/>
 					)}
 					{s === 'completed' && (
 						<Typography
@@ -237,16 +248,24 @@ function StageCard({
 						{active && canEdit && (
 							<>
 								{isExternal ? (
-									onDirectIssue && activeAssignments.length === 0 && (
+									onDirectIssue &&
+									(activeAssignments.length === 0 || Number(stage.ready_to_start_qty ?? 0) > 0) && (
 										<Button
 											size="small"
 											variant="contained"
-											color="primary"
-											onClick={onDirectIssue}
+											color={stage.prev_stage_name ? 'success' : 'primary'}
+											onClick={() => {
+												const readyQty = Number(stage.ready_to_start_qty ?? 0);
+												onDirectIssue(readyQty > 0 ? readyQty : undefined);
+											}}
 											startIcon={<FuseSvgIcon size={14}>lucide:truck</FuseSvgIcon>}
-											sx={{ textTransform: 'none' }}
+											sx={{ textTransform: 'none', fontWeight: 700 }}
 										>
-											Issue Material DC
+											{stage.prev_stage_name && Number(stage.ready_to_start_qty ?? 0) > 0
+												? activeAssignments.length > 0
+													? `+ Start Next ${fmtQty(stage.ready_to_start_qty)} ${stage.uom_code}`
+													: `Start ${fmtQty(stage.ready_to_start_qty)} ${stage.uom_code} (Issue DC)`
+												: 'Issue Material DC'}
 										</Button>
 									)
 								) : (
@@ -258,7 +277,9 @@ function StageCard({
 										startIcon={<FuseSvgIcon size={14}>lucide:user-plus</FuseSvgIcon>}
 										sx={{ textTransform: 'none' }}
 									>
-										Assign Worker
+										{stage.prev_stage_name && Number(stage.ready_to_start_qty ?? 0) > 0
+											? `Assign ${fmtQty(stage.ready_to_start_qty)} ${stage.uom_code}`
+											: 'Assign Worker'}
 									</Button>
 								)}
 								<Button

@@ -107,8 +107,8 @@ export const jobworkOrdersApi = {
 	unskipStage: (stageId: number): Promise<JobWorkOrder> =>
 		api.post(`${STAGES}${stageId}/unskip/`, { json: {} }).json(),
 
-	prepareExternalStage: (stageId: number): Promise<JobWorkOrder & { assignment_id: number }> =>
-		api.post(`${STAGES}${stageId}/prepare-external/`, { json: {} }).json(),
+	prepareExternalStage: (stageId: number, qty?: number): Promise<JobWorkOrder & { assignment_id: number }> =>
+		api.post(`${STAGES}${stageId}/prepare-external/`, { json: qty ? { qty } : {} }).json(),
 
 	toggleHighlight: (
 		id: number,
