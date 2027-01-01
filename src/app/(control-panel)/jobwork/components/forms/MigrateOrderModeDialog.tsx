@@ -385,34 +385,25 @@ export function MigrateOrderModeDialog({ open, order, onClose, onMigrated }: Mig
 					</Paper>
 				)}
 
-				<Autocomplete
-					options={targetWarehouses}
-					loading={warehousesLoading}
-					value={targetWarehouse}
-					onChange={(_, v) => setTargetWarehouse(v)}
-					getOptionLabel={(w) =>
-						`${w.code} · ${w.name} [${w.warehouse_type === 'internal' ? 'Internal' : w.warehouse_type === 'external' ? 'External' : 'General'}]`
-					}
-					isOptionEqualToValue={(a, b) => a.id === b.id}
-					slotProps={{ popper: { sx: { zIndex: 10050 } } }}
-					renderInput={(params) => (
-						<TextField
-							{...params}
-							size="small"
-							label={
-								targetMode === 'internal'
-									? 'Target Internal Warehouse (Auto-switched)'
-									: 'Target External Warehouse (Auto-switched)'
-							}
-							placeholder={`Choose ${targetMode} warehouse...`}
-							helperText={
-								order.warehouse_code
-									? `Switching from ${order.warehouse_code} (${order.warehouse_name}) to a ${targetMode === 'internal' ? 'Internal' : 'External'} warehouse`
-									: `Automatically selects the matching ${targetMode === 'internal' ? 'Internal' : 'External'} warehouse`
-							}
-						/>
-					)}
-				/>
+				{targetMode === 'internal' && (
+					<Autocomplete
+						options={targetWarehouses}
+						loading={warehousesLoading}
+						value={targetWarehouse}
+						onChange={(_, v) => setTargetWarehouse(v)}
+						getOptionLabel={(w) => `${w.code} · ${w.name}`}
+						isOptionEqualToValue={(a, b) => a.id === b.id}
+						slotProps={{ popper: { sx: { zIndex: 10050 } } }}
+						renderInput={(params) => (
+							<TextField
+								{...params}
+								size="small"
+								label="Target Warehouse (In-House)"
+								placeholder="Choose warehouse..."
+							/>
+						)}
+					/>
+				)}
 
 				{targetMode === 'internal' && (
 					<Autocomplete

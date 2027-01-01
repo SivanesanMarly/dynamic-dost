@@ -405,7 +405,7 @@ export default function JobWorkOperationsView() {
 								startIcon={<FuseSvgIcon size={15}>lucide:user-plus</FuseSvgIcon>}
 								sx={{ textTransform: 'none', borderRadius: 2, fontWeight: 600 }}
 							>
-								Assign External WH (Job Worker)
+								Assign Job Worker
 							</Button>
 							<GradientButton
 								accent={jobworkAccent}

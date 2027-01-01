@@ -276,7 +276,7 @@ export function ForceOrderDialog({
 							label={
 								jobWorkMode === 'internal'
 									? 'Internal Warehouse (Auto-matched)'
-									: 'External Warehouse (Auto-matched)'
+									: 'Warehouse (Optional)'
 							}
 							placeholder={`Choose ${jobWorkMode} warehouse...`}
 						/>
